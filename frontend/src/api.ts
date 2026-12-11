@@ -96,6 +96,7 @@ export interface Transaction extends Omit<TransactionDraft, 'note' | 'type' | 'c
   exchangeRate: string | null;
   fee: string | null;
   transferId: string | null;
+  recurringOccurrenceId?: string | null;
 }
 
 export interface TransactionFilters {
@@ -159,6 +160,68 @@ export interface RateDraft {
 
 export interface Rate extends RateDraft {
   source: 'MANUAL' | 'NBRB';
+}
+
+export type BudgetKind = 'MONTHLY' | 'CUSTOM';
+export type BudgetStatus = 'OK' | 'WARNING' | 'EXCEEDED' | 'UNAVAILABLE';
+
+export interface BudgetDraft {
+  name: string;
+  kind: BudgetKind;
+  currency: Currency;
+  from: string;
+  to: string;
+  amount: string;
+  limits: { categoryId: string; amount: string }[];
+}
+
+export interface BudgetUsage {
+  spent: string | null;
+  remaining: string | null;
+  status: BudgetStatus;
+  missingCurrencies: Currency[];
+}
+
+export interface Budget extends Omit<BudgetDraft, 'limits'>, BudgetUsage {
+  id: string;
+  dailyRemaining: string | null;
+  limits: (BudgetDraft['limits'][number] & BudgetUsage & { categoryName: string })[];
+}
+
+export type PaymentKind = 'SUBSCRIPTION' | 'BILL';
+export type PaymentFrequency = 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+
+export interface PaymentDraft {
+  name: string;
+  kind: PaymentKind;
+  accountId: string;
+  categoryId: string;
+  amount: string;
+  frequency: PaymentFrequency;
+  startDate: string;
+}
+
+export interface RecurringPayment extends PaymentDraft {
+  id: string;
+  currency: Currency;
+  archived: boolean;
+  monthlyCost: string;
+  annualCost: string;
+}
+
+export interface PaymentOccurrence {
+  id: string;
+  recurringPaymentId: string;
+  name: string;
+  kind: PaymentKind;
+  accountId: string;
+  categoryId: string;
+  amount: string;
+  currency: Currency;
+  dueDate: string;
+  status: 'PLANNED' | 'PAID' | 'CANCELED';
+  paidDate: string | null;
+  transactionId: string | null;
 }
 
 interface Session {
@@ -345,6 +408,38 @@ export class FinoraApi {
 
   analytics(from: string, to: string) {
     return this.authorized<Analytics>(query('/analytics', { from, to }));
+  }
+
+  budgets(month: string) {
+    return this.authorized<Budget[]>(query('/budgets', { month }));
+  }
+
+  saveBudget(budget: BudgetDraft, id?: string) {
+    return this.authorized<Budget>(id ? `/budgets/${id}` : '/budgets', id ? 'PUT' : 'POST', budget);
+  }
+
+  deleteBudget(id: string) {
+    return this.authorized<void>(`/budgets/${id}`, 'DELETE');
+  }
+
+  recurringPayments() {
+    return this.authorized<RecurringPayment[]>('/recurring-payments');
+  }
+
+  saveRecurringPayment(payment: PaymentDraft, id?: string) {
+    return this.authorized<RecurringPayment>(id ? `/recurring-payments/${id}` : '/recurring-payments', id ? 'PUT' : 'POST', payment);
+  }
+
+  archiveRecurringPayment(id: string) {
+    return this.authorized<void>(`/recurring-payments/${id}/archive`, 'POST');
+  }
+
+  paymentCalendar(from: string, to: string) {
+    return this.authorized<PaymentOccurrence[]>(query('/recurring-payments/calendar', { from, to }));
+  }
+
+  confirmPayment(id: string, paidDate: string) {
+    return this.authorized<PaymentOccurrence>(`/recurring-payments/calendar/${id}/confirm`, 'POST', { paidDate });
   }
 
   savingsGoals() {

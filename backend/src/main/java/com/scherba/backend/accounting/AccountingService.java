@@ -30,13 +30,17 @@ import static com.scherba.backend.accounting.AccountingDtos.*;
 class AccountingService {
     private static final UUID FEE_CATEGORY = UUID.fromString("00000000-0000-0000-0000-000000002007");
     private static final String DATE_DESC = " e.transaction_date DESC, e.created_at DESC, e.id DESC";
+    private static final String ENTRY_COLUMNS = """
+            SELECT e.*, (SELECT o.id FROM recurring_payment_occurrence o
+                        WHERE o.owner_id = e.owner_id AND o.transaction_id = e.id) AS recurring_occurrence_id
+            """;
     private static final RowMapper<Transaction> ENTRY = (row, index) -> new Transaction(
             row.getObject("id", UUID.class), row.getObject("account_id", UUID.class),
             row.getObject("category_id", UUID.class), row.getString("category_name"),
             TransactionType.valueOf(row.getString("type")), decimal(row, "amount"),
             row.getObject("transaction_date", LocalDate.class), row.getString("note"),
             row.getObject("target_account_id", UUID.class), decimal(row, "target_amount"), decimal(row, "exchange_rate"),
-            decimal(row, "fee"), row.getObject("transfer_id", UUID.class));
+            decimal(row, "fee"), row.getObject("transfer_id", UUID.class), row.getObject("recurring_occurrence_id", UUID.class));
 
     private final JdbcClient jdbc;
     private final LedgerCatalog catalog;
@@ -50,7 +54,7 @@ class AccountingService {
 
     List<Transaction> transactions(UUID ownerId, UUID accountId) {
         var scope = historyScope(ownerId, accountId);
-        return jdbc.sql("SELECT e.*" + scope.sql() + " ORDER BY" + DATE_DESC)
+        return jdbc.sql(ENTRY_COLUMNS + scope.sql() + " ORDER BY" + DATE_DESC)
                 .params(scope.params()).query(ENTRY).list();
     }
 
@@ -87,7 +91,7 @@ class AccountingService {
             case amountDesc -> " e.amount DESC," + DATE_DESC;
             case amountAsc -> " e.amount ASC," + DATE_DESC;
         };
-        var items = jdbc.sql("SELECT e.*" + scope.sql() + " ORDER BY" + order + " LIMIT :size OFFSET :offset")
+        var items = jdbc.sql(ENTRY_COLUMNS + scope.sql() + " ORDER BY" + order + " LIMIT :size OFFSET :offset")
                 .params(scope.params()).query(ENTRY).list();
         return new HistoryPage(items, total, filter.page(), filter.size());
     }
@@ -122,8 +126,7 @@ class AccountingService {
 
     @Transactional
     public Transaction updateTransaction(UUID ownerId, UUID id, CreateTransaction request) {
-        lockEntry(ownerId, id, "account_transaction", " AND transfer_id IS NULL");
-        var original = entry(ownerId, id, "type <> 'TRANSFER' AND transfer_id IS NULL");
+        var original = lockIndependentTransaction(ownerId, id);
         validateTransaction(ownerId, request, original);
         jdbc.sql("""
                 UPDATE account_transaction SET account_id = ?, category_id = ?, type = ?, amount = ?,
@@ -133,11 +136,19 @@ class AccountingService {
         return entry(ownerId, id, "type <> 'TRANSFER' AND transfer_id IS NULL");
     }
 
-    void deleteTransaction(UUID ownerId, UUID id) {
-        if (jdbc.sql("DELETE FROM account_transaction WHERE owner_id = ? AND id = ? AND transfer_id IS NULL")
-                .params(ownerId, id).update() == 0) {
-            throw entryNotFound();
+    @Transactional
+    public void deleteTransaction(UUID ownerId, UUID id) {
+        lockIndependentTransaction(ownerId, id);
+        jdbc.sql("DELETE FROM account_transaction WHERE owner_id = ? AND id = ?").params(ownerId, id).update();
+    }
+
+    private Transaction lockIndependentTransaction(UUID ownerId, UUID id) {
+        lockEntry(ownerId, id, "account_transaction", " AND transfer_id IS NULL");
+        var original = entry(ownerId, id, "type <> 'TRANSFER' AND transfer_id IS NULL");
+        if (original.recurringOccurrenceId() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Расход связан с подтверждённым платежом в календаре.");
         }
+        return original;
     }
 
     private void validateTransaction(UUID ownerId, CreateTransaction request, Transaction original) {
@@ -223,7 +234,7 @@ class AccountingService {
     }
 
     private Transaction entry(UUID ownerId, UUID id, String condition) {
-        return jdbc.sql("SELECT * FROM ledger_entry WHERE owner_id = ? AND id = ? AND " + condition)
+        return jdbc.sql(ENTRY_COLUMNS + " FROM ledger_entry e WHERE e.owner_id = ? AND e.id = ? AND " + condition)
                 .params(ownerId, id).query(ENTRY).optional().orElseThrow(AccountingService::entryNotFound);
     }
 

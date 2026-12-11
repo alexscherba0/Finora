@@ -10,6 +10,8 @@ import { AnalyticsReport, Dashboard } from './dashboard';
 import { History, TransactionForm } from './ledger';
 import { Categories, CurrencySettings } from './settings';
 import { Savings } from './savings';
+import { Budgets } from './budgets';
+import { FinancialCalendar } from './recurring';
 
 const primarySections = [
   { id: 'home', label: 'Главная', icon: House, message: '' },
@@ -23,14 +25,14 @@ const otherSections = [
   { id: 'accounts', label: 'Счета', icon: WalletCards, message: '' },
   { id: 'categories', label: 'Категории', icon: Layers2, message: '' },
   { id: 'currencies', label: 'Валюты и курсы', icon: ArrowDownUp, message: '' },
-  { id: 'budget', label: 'Бюджет', icon: Wallet, message: 'Здесь можно будет планировать расходы и задавать лимиты.' },
+  { id: 'budget', label: 'Бюджет', icon: Wallet, message: '' },
   { id: 'analytics', label: 'Аналитика', icon: ChartNoAxesCombined, message: 'Здесь появятся графики и отчёты.' },
-  { id: 'calendar', label: 'Календарь', icon: CalendarDays, message: 'Здесь будут видны предстоящие платежи.' },
+  { id: 'calendar', label: 'Календарь', icon: CalendarDays, message: '' },
   { id: 'settings', label: 'Настройки', icon: Settings, message: '' },
 ];
 
 const sections = [...primarySections, ...otherSections];
-const financialSections = ['home', 'analytics', 'transactions', 'add', 'accounts', 'categories', 'goals'];
+const financialSections = ['home', 'analytics', 'transactions', 'add', 'accounts', 'categories', 'goals', 'budget', 'calendar'];
 
 interface FinanceData {
   accounts: Account[];
@@ -180,6 +182,8 @@ function Workspace({ api, username, onEnd }: { api: FinoraApi; username: string;
         case 'transactions': return <History api={api} accounts={accounts} categories={categories} revision={revision} onChanged={reload} />;
         case 'categories': return <Categories api={api} categories={categories} onChanged={reload} />;
         case 'goals': return <Savings api={api} accounts={accounts} onChanged={reload} />;
+        case 'budget': return <Budgets api={api} categories={categories} baseCurrency={capital?.baseCurrency ?? 'BYN'} />;
+        case 'calendar': return <FinancialCalendar api={api} accounts={accounts} categories={categories} onChanged={reload} />;
       }
     }
     if (current.id === 'settings') {

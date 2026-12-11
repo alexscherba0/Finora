@@ -20,3 +20,9 @@ databaseChangeLog:
   - include:
       file: 007-savings-reserves-available.sql
       relativeToChangelogFile: true
+  - include:
+      file: 008-budgets.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 009-recurring.sql
+      relativeToChangelogFile: true

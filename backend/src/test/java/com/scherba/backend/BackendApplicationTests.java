@@ -22,7 +22,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -473,6 +475,170 @@ class BackendApplicationTests {
     }
 
     @Test
+    void budgetsTrackCategoryThresholdsAndFuturePeriods() throws Exception {
+        UUID owner = createTestUser();
+        UUID other = createTestUser();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            String access = login(client, owner, PASSWORD).get("accessToken").asText();
+            String otherAccess = login(client, other, PASSWORD).get("accessToken").asText();
+            String account = createAccount(client, access, "Бюджет", "BYN", "1000.00");
+            String parent = post(client, "/categories", access,
+                    Map.of("name", "Дом", "type", "EXPENSE"), 201).get("id").asText();
+            String child = post(client, "/categories", access,
+                    Map.of("name", "Ремонт", "type", "EXPENSE", "parentId", parent), 201).get("id").asText();
+            LocalDate today = LocalDate.now(ZoneId.of("Europe/Minsk"));
+            YearMonth month = YearMonth.from(today);
+            String path = "/budgets?month=" + month;
+            var monthly = budgetDraft("Бюджет месяца", "MONTHLY", month.atDay(1), month.atEndOfMonth(), parent);
+            var budget = post(client, "/budgets", access, monthly, 201);
+            assertThat(budget.get("status").asText()).isEqualTo("OK");
+            assertThat(send(client, "/budgets", access, monthly).statusCode()).isEqualTo(409);
+            assertThat(get(client, path, otherAccess).size()).isZero();
+            String budgetPath = "/budgets/" + budget.get("id").asText();
+            assertThat(send(client, budgetPath, otherAccess, "PUT", monthly).statusCode()).isEqualTo(404);
+
+            addBudgetExpense(client, access, account, child, "79.99", today);
+            assertThat(get(client, path, access).get(0).get("status").asText()).isEqualTo("OK");
+            addBudgetExpense(client, access, account, child, "0.01", today);
+            var warning = get(client, path, access).get(0);
+            assertThat(warning.get("status").asText()).isEqualTo("WARNING");
+            assertThat(warning.get("limits").get(0).get("spent").asText()).isEqualTo("80.00");
+            assertThat(warning.get("remaining").asText()).isEqualTo("20.00");
+            int remainingDays = month.lengthOfMonth() - today.getDayOfMonth() + 1;
+            assertThat(new java.math.BigDecimal(warning.get("dailyRemaining").asText()))
+                    .isEqualByComparingTo(new java.math.BigDecimal("20.00").divide(
+                            java.math.BigDecimal.valueOf(remainingDays), 2, java.math.RoundingMode.DOWN));
+            addBudgetExpense(client, access, account, child, "20.00", today);
+            assertThat(get(client, path, access).get(0).get("status").asText()).isEqualTo("EXCEEDED");
+
+            var next = month.plusMonths(1);
+            post(client, "/budgets", access, budgetDraft("Следующий месяц", "MONTHLY", next.atDay(1), next.atEndOfMonth(), parent), 201);
+            assertThat(get(client, "/budgets?month=" + next, access).get(0).get("spent").asText()).isEqualTo("0.00");
+            String unrelated = post(client, "/categories", access,
+                    Map.of("name", "Другое", "type", "EXPENSE"), 201).get("id").asText();
+            addBudgetExpense(client, access, account, unrelated, "11.00", today);
+            var trip = post(client, "/budgets", access, budgetDraft("Поездка", "CUSTOM", today, today.plusDays(3), parent), 201);
+            assertThat(trip.get("spent").asText()).isEqualTo("100.00");
+
+            String foreignAccount = createAccount(client, access, "Валютный счёт", "USD", "50.00");
+            setManualRate(client, access, "USD", today.toString(), "3");
+            addBudgetExpense(client, access, foreignAccount, child, "10.00", today);
+            var refreshed = get(client, path, access);
+            for (JsonNode updated : refreshed) {
+                assertThat(updated.get("spent").asText())
+                        .isEqualTo(updated.get("kind").asText().equals("MONTHLY") ? "141.00" : "130.00");
+            }
+        } finally {
+            deleteTestUser(owner);
+            deleteTestUser(other);
+        }
+    }
+
+    @Test
+    void recurringCalendarBackfillsAndConfirmationPostsExactlyOneExpense() throws Exception {
+        UUID owner = createTestUser();
+        UUID other = createTestUser();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            String access = login(client, owner, PASSWORD).get("accessToken").asText();
+            String otherAccess = login(client, other, PASSWORD).get("accessToken").asText();
+            String account = createAccount(client, access, "Подписки", "BYN", "100.00");
+            String category = categoryId(get(client, "/categories", access), "EXPENSE");
+            var today = LocalDate.now(ZoneId.of("Europe/Minsk"));
+            int year = today.getYear() - 1;
+            var january = LocalDate.of(year, 1, 31);
+            var february = YearMonth.of(year, 2).atEndOfMonth();
+            var march = LocalDate.of(year, 3, 31);
+            var month = YearMonth.from(today);
+            post(client, "/budgets", access, budgetDraft("Месячный лимит", "MONTHLY", month.atDay(1), month.atEndOfMonth(), category), 201);
+            var plan = post(client, "/recurring-payments", access, Map.of("name", "Интернет", "kind", "SUBSCRIPTION",
+                    "accountId", account, "categoryId", category, "amount", "20.00", "frequency", "MONTHLY",
+                    "startDate", january.toString()), 201);
+            assertThat(plan.get("monthlyCost").asText()).isEqualTo("20.00");
+            assertThat(plan.get("annualCost").asText()).isEqualTo("240.00");
+            String calendarPath = "/recurring-payments/calendar?from=" + january + "&to=" + march;
+            var first = get(client, calendarPath, access);
+            assertThat(first.size()).isEqualTo(3);
+            assertThat(first.get(0).get("dueDate").asText()).isEqualTo(january.toString());
+            assertThat(first.get(1).get("dueDate").asText()).isEqualTo(february.toString());
+            assertThat(first.get(2).get("dueDate").asText()).isEqualTo(march.toString());
+            assertThat(get(client, calendarPath, access)).isEqualTo(first);
+            assertThat(get(client, calendarPath, otherAccess).size()).isZero();
+            assertThat(balance(client, access, account)).isEqualTo("100.00");
+            assertThat(get(client, "/budgets?month=" + month, access).get(0).get("spent").asText()).isEqualTo("0.00");
+
+            String confirm = "/recurring-payments/calendar/" + first.get(0).get("id").asText() + "/confirm";
+            var paidDate = Map.of("paidDate", today.toString());
+            assertThat(send(client, confirm, otherAccess, paidDate).statusCode()).isEqualTo(404);
+            var request = request(confirm, access, "POST", paidDate).build();
+            var firstPayment = client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+            var retry = client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(firstPayment.join().statusCode()).isEqualTo(200);
+            assertThat(retry.join().statusCode()).isEqualTo(200);
+            var paid = JSON.readTree(firstPayment.join().body());
+            assertThat(paid.get("status").asText()).isEqualTo("PAID");
+            assertThat(paid.get("transactionId").asText()).isEqualTo(JSON.readTree(retry.join().body()).get("transactionId").asText());
+            var entries = get(client, "/transactions?accountId=" + account, access);
+            assertThat(entries.size()).isEqualTo(1);
+            assertThat(entries.get(0).get("type").asText()).isEqualTo("EXPENSE");
+            assertThat(entries.get(0).get("recurringOccurrenceId").asText()).isEqualTo(first.get(0).get("id").asText());
+            String entry = "/transactions/" + paid.get("transactionId").asText();
+            assertThat(send(client, entry, access, "DELETE", null).statusCode()).isEqualTo(409);
+            assertThat(send(client, entry, access, "PUT", operation(account, category, "EXPENSE", "10.00")).statusCode())
+                    .isEqualTo(409);
+            assertThat(balance(client, access, account)).isEqualTo("80.00");
+            assertThat(get(client, "/budgets?month=" + month, access).get(0).get("spent").asText()).isEqualTo("20.00");
+
+            LocalDate future = today.plusDays(1);
+            var futureDraft = Map.of("name", "Еженедельный платёж", "kind", "BILL", "accountId", account,
+                    "categoryId", category, "amount", "3.00", "frequency", "WEEKLY", "startDate", future.toString());
+            String futurePlan = post(client, "/recurring-payments", access, futureDraft, 201).get("id").asText();
+            String futureCalendar = "/recurring-payments/calendar?from=" + future + "&to=" + future;
+            String stale = plannedOccurrence(get(client, futureCalendar, access), futurePlan).get("id").asText();
+            var editedDraft = new java.util.HashMap<>(futureDraft);
+            editedDraft.put("amount", "4.00");
+            assertThat(send(client, "/recurring-payments/" + futurePlan, access, "PUT", editedDraft).statusCode()).isEqualTo(200);
+            var replacement = plannedOccurrence(get(client, futureCalendar, access), futurePlan);
+            assertThat(replacement.get("id").asText()).isNotEqualTo(stale);
+            assertThat(replacement.get("amount").asText()).isEqualTo("4.00");
+            assertThat(send(client, "/recurring-payments/calendar/" + stale + "/confirm", access, paidDate).statusCode())
+                    .isNotEqualTo(200);
+
+            assertThat(send(client, "/accounts/" + account + "/archive", access, Map.of()).statusCode()).isEqualTo(204);
+            String late = "/recurring-payments/calendar/" + first.get(1).get("id").asText() + "/confirm";
+            var archivedPayment = post(client, late, access, Map.of("paidDate", february.toString()), 200);
+            assertThat(archivedPayment.get("status").asText()).isEqualTo("PAID");
+            assertThat(balance(client, access, account)).isEqualTo("60.00");
+
+            YearMonth lastCalendarMonth = YearMonth.from(today.plusYears(10));
+            assertThat(get(client, "/recurring-payments/calendar?from=" + lastCalendarMonth.atDay(1)
+                    + "&to=" + lastCalendarMonth.atEndOfMonth(), otherAccess).size()).isZero();
+        } finally {
+            deleteTestUser(owner);
+            deleteTestUser(other);
+        }
+    }
+
+    private Map<String, ?> budgetDraft(String name, String kind, LocalDate from, LocalDate to, String category) {
+        return Map.of("name", name, "kind", kind, "currency", "BYN", "from", from.toString(), "to", to.toString(),
+                "amount", "100.00", "limits", List.of(Map.of("categoryId", category, "amount", "100.00")));
+    }
+
+    private JsonNode plannedOccurrence(JsonNode calendar, String paymentId) {
+        for (JsonNode occurrence : calendar) {
+            if (paymentId.equals(occurrence.get("recurringPaymentId").asText())
+                    && "PLANNED".equals(occurrence.get("status").asText())) {
+                return occurrence;
+            }
+        }
+        throw new AssertionError("Missing calendar occurrence for " + paymentId);
+    }
+
+    private void addBudgetExpense(HttpClient client, String access, String account, String category, String amount, LocalDate date) throws Exception {
+        post(client, "/transactions", access, Map.of("accountId", account, "categoryId", category, "type", "EXPENSE",
+                "amount", amount, "date", date.toString(), "note", "Budget expense"), 201);
+    }
+
+    @Test
     void importsNbrbRatesPerUnitAndMakesThemAvailableInHistory() throws Exception {
         var date = jdbcTemplate.queryForObject("""
                 SELECT CAST(candidate AS date) FROM generate_series(
@@ -520,6 +686,8 @@ class BackendApplicationTests {
     }
 
     private void deleteTestUser(UUID id) {
+        jdbcTemplate.update("DELETE FROM recurring_payment WHERE owner_id = ?", id);
+        jdbcTemplate.update("DELETE FROM budget_plan WHERE owner_id = ?", id);
         jdbcTemplate.update("DELETE FROM savings_operation WHERE owner_id = ?", id);
         jdbcTemplate.update("DELETE FROM savings_goal WHERE owner_id = ?", id);
         jdbcTemplate.update("DELETE FROM account_transaction WHERE owner_id = ?", id);

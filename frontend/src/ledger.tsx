@@ -225,6 +225,7 @@ export function History({ api, accounts, categories, revision, accountId, onChan
         <>
           <TransactionList accounts={accounts} transactions={result.items} actions={entry =>
             entry.transferId ? <div className="row-controls row-meta">Комиссия редактируется вместе с переводом.</div> :
+              entry.recurringOccurrenceId ? <div className="row-controls row-meta"><a className="text-link" href="#calendar">Платёж подтверждён в календаре</a></div> :
               <div className="row-controls">
                 <button type="button" className="button row-button" disabled={busy || loading} onClick={() => { setRemoving(undefined); setEditing(entry); }}><Pencil size={16} aria-hidden="true" />Изменить</button>
                 <button type="button" className="button row-button" disabled={busy || loading} onClick={() => setRemoving(entry)}><Trash2 size={16} aria-hidden="true" />Удалить</button>

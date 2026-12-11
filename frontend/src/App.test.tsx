@@ -3,6 +3,8 @@ import { act, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
+import { todayInMinsk } from './form';
+import { monthRange } from './planning';
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -24,6 +26,16 @@ afterEach(() => {
 
 async function mountSignedIn() {
   sessionStorage.setItem('finora.refreshToken', 'previous-refresh');
+  const currentMonth = todayInMinsk().slice(0, 7);
+  const existingBudget = {
+    id: 'budget-1', name: 'Продуктовый бюджет', kind: 'MONTHLY', currency: 'BYN', ...monthRange(currentMonth),
+    amount: '100.00', spent: '82.00', remaining: '18.00', dailyRemaining: '3.00', status: 'WARNING',
+    missingCurrencies: [], limits: [],
+  };
+  const payment = {
+    id: 'occurrence-1', recurringPaymentId: 'monthly-1', name: 'Интернет', kind: 'BILL', accountId: 'one', categoryId: 'food',
+    dueDate: todayInMinsk(), amount: '20.00', currency: 'BYN', status: 'PLANNED', paidDate: null as string | null, transactionId: null as string | null,
+  };
   const fetchMock = vi.fn(async (url: string, options: RequestInit = {}) => {
     if (url.endsWith('/auth/refresh')) {
       return Response.json({ accessToken: 'new-access', refreshToken: 'new-refresh', username: 'sasha' });
@@ -35,6 +47,24 @@ async function mountSignedIn() {
       { id: 'food', name: 'Продукты', type: 'EXPENSE', parentId: null, custom: false, archived: false },
       { id: 'salary', name: 'Зарплата', type: 'INCOME', parentId: null, custom: false, archived: false },
     ]);
+    if (url.includes('/budgets?month=')) {
+      const month = new URL(url, 'http://localhost').searchParams.get('month');
+      return Response.json(month === currentMonth ? [existingBudget] : []);
+    }
+    if (url.endsWith('/budgets') && options.method === 'POST') {
+      return Response.json({ ...existingBudget, ...JSON.parse(String(options.body)), id: 'budget-2' }, { status: 201 });
+    }
+    if (url.endsWith('/recurring-payments/calendar/occurrence-1/confirm')) {
+      payment.status = 'PAID';
+      payment.paidDate = JSON.parse(String(options.body)).paidDate;
+      payment.transactionId = 'posted-expense';
+      return Response.json(payment);
+    }
+    if (url.includes('/recurring-payments/calendar?')) return Response.json([payment]);
+    if (url.endsWith('/recurring-payments')) return Response.json([{
+      id: 'template-1', name: 'Подписка на музыку', kind: 'SUBSCRIPTION', accountId: 'one', categoryId: 'food',
+      amount: '5.00', frequency: 'MONTHLY', startDate: todayInMinsk(), currency: 'BYN', archived: false, monthlyCost: '5.00', annualCost: '60.00',
+    }]);
     if (url.endsWith('/savings/goals')) {
       return Response.json([{
         id: 'goal-1', name: 'Отпуск', targetAmount: '100.00', currency: 'BYN', targetDate: '2027-12-11',
@@ -76,6 +106,10 @@ function navigate(hash: string) {
     window.history.replaceState(null, '', hash);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
+}
+
+function button(text: string) {
+  return [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.trim() === text)!;
 }
 
 it('requires sign-in before showing financial data', () => {
@@ -199,4 +233,49 @@ it('shows a savings goal and submits an idempotent deposit from its account', as
   const [, options] = operationCall!;
   expect(new Headers(options!.headers).get('Idempotency-Key')).toMatch(/^[\da-f-]{36}$/);
   expect(JSON.parse(String(options!.body))).toMatchObject({ accountId: 'one', type: 'DEPOSIT', amount: '10.00' });
+});
+
+it('shows the budget warning and saves a category limit for a future month', async () => {
+  const fetchMock = await mountSignedIn();
+  expect(container.textContent).toContain('Остаток бюджета');
+  expect(container.textContent).toContain('Интернет');
+  await act(async () => navigate('#budget'));
+  expect(container.textContent).toContain('Использовано 80% или больше');
+  expect(container.textContent).toContain('Доступно в день');
+
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Следующий месяц"]')!.click());
+  const month = container.querySelector<HTMLInputElement>('input[type="month"]')!.value;
+  for (const name of ['Новый бюджет', 'Добавить лимит']) {
+    await act(async () => button(name).click());
+  }
+  const category = container.querySelector<HTMLSelectElement>('.budget-limit-fields select')!;
+  const amount = container.querySelector<HTMLInputElement>('input[name="amount"]')!;
+  const limit = container.querySelector<HTMLInputElement>('input[name^="limit-"]')!;
+  amount.value = '400,00';
+  limit.value = '100,50';
+  await act(async () => {
+    category.value = 'food';
+    category.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => amount.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+
+  const call = fetchMock.mock.calls.find(([url, options]) => url.endsWith('/budgets') && options?.method === 'POST');
+  expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ ...monthRange(month), amount: '400.00',
+    kind: 'MONTHLY', limits: [{ categoryId: 'food', amount: '100.50' }] });
+});
+
+it('lists regular payments, confirms an occurrence and shows it as paid', async () => {
+  const fetchMock = await mountSignedIn();
+  await act(async () => navigate('#calendar'));
+  expect(container.textContent).toContain('Стоимость активных подписок');
+  expect(container.textContent).toContain('60,00');
+  await act(async () => button('Отметить оплату').click());
+  const paidDate = container.querySelector<HTMLInputElement>('input[name="paidDate"]')!;
+  await act(async () => paidDate.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+
+  const call = fetchMock.mock.calls.find(([url]) => url.endsWith('/recurring-payments/calendar/occurrence-1/confirm'));
+  expect(call?.[1]?.method).toBe('POST');
+  expect(JSON.parse(String(call?.[1]?.body))).toEqual({ paidDate: todayInMinsk() });
+  expect(container.textContent).toContain('Оплачен');
+  expect(button('Отметить оплату')).toBeUndefined();
 });

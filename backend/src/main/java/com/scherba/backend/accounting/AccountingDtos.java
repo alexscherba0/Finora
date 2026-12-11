@@ -61,7 +61,8 @@ final class AccountingDtos {
     record Transaction(
             UUID id, UUID accountId, UUID categoryId, String categoryName,
             TransactionType type, String amount, LocalDate date, String note,
-            UUID targetAccountId, String targetAmount, String exchangeRate, String fee, UUID transferId
+            UUID targetAccountId, String targetAmount, String exchangeRate, String fee, UUID transferId,
+            UUID recurringOccurrenceId
     ) {}
 
     enum HistorySort {

@@ -344,6 +344,41 @@ p { margin: 0; }
 .category-row .actions { gap: 0; justify-content: flex-end; }
 .rate-row > .money { text-align: right; }
 
+.planning-toolbar, .month-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.planning-toolbar { justify-content: space-between; }
+.month-picker .button { min-width: 42px; padding-inline: 8px; }
+.month-input input { width: 162px; max-width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--base); color: var(--ink); }
+.planning-card { display: grid; gap: 15px; min-width: 0; padding: 16px; overflow-wrap: anywhere; }
+.planning-card .section-heading, .planning-card h2, .planning-card h3, .planning-card p, .planning-fields, .budget-limits h3 { margin: 0; }
+.planning-card .section-heading { align-items: flex-start; }
+.planning-card .actions { flex-shrink: 0; }
+.planning-form { max-width: 650px; }
+.planning-fields { display: grid; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.planning-fields legend { padding-inline: 5px; font-weight: 750; }
+.planning-fields > .button { justify-self: start; }
+.budget-limit-fields { display: grid; align-items: end; gap: 6px; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; }
+.budget-limit-fields .row-button { min-width: 42px; }
+.budget-usage, .budget-limits, .budget-limit { display: grid; gap: 8px; }
+.budget-limits { border-top: 1px solid var(--line); padding-top: 12px; }
+.budget-usage .goal-overview-row { flex-wrap: wrap; gap: 6px; }
+.budget-usage progress { width: 100%; height: 11px; accent-color: var(--accent); }
+.budget-usage progress[data-status='WARNING'] { accent-color: #f0bc78; }
+.budget-usage progress[data-status='EXCEEDED'] { accent-color: var(--expense); }
+.planning-warning { color: #f0bc78; }
+.planning-daily { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.payment-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.payment-weekday { padding: 4px 0; color: var(--muted); font-size: .75rem; text-align: center; }
+.payment-grid-day { display: grid; justify-items: center; align-content: start; gap: 2px; min-height: 42px; padding: 3px 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.payment-grid-day:hover, .payment-grid-day[aria-pressed='true'] { background: var(--tint); }
+.payment-grid-day[aria-current='date'] { border-color: var(--accent); }
+.payment-grid-day[aria-pressed='true'] { outline: 1px solid var(--accent); outline-offset: -2px; }
+.payment-count { min-width: 16px; padding: 0 2px; border-radius: 999px; background: var(--accent); color: var(--base); font-size: .72rem; line-height: 1.2; }
+.planning-list-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: start; gap: 10px; padding: 10px 6px; }
+.planning-item { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.planning-item-end { justify-items: end; text-align: right; }
+.planning-item-end .actions { justify-content: end; }
+.planning-overview { display: grid; gap: 16px; }
+
 @media (max-width: 350px) {
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .category-row { flex-wrap: wrap; }
@@ -353,6 +388,9 @@ p { margin: 0; }
   .month-label { font-size: .85rem; }
   .month-bars { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .month-values { grid-template-columns: repeat(2, minmax(0, 1fr)); justify-items: start; }
+  .planning-card .section-heading { align-items: start; flex-direction: column; }
+  .budget-limit-fields { grid-template-columns: minmax(0, 1fr) auto; }
+  .budget-limit-fields > label:first-child { grid-column: 1 / -1; }
 }
 
 @media (min-width: 351px) and (max-width: 759px) {
@@ -393,6 +431,7 @@ p { margin: 0; }
   .content { padding: 48px 44px; }
   .form-panel, .empty-panel { padding: 24px; }
   .analytics-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .planning-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .analytics-panel:first-child, .analytics-panel:nth-child(3) { grid-column: span 2; }
 }
 

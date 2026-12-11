@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CirclePlus } from 'lucide-react';
 import { errorMessage, type Account, type Analytics, type Capital, type ConvertedAmount, type Currency, type FinoraApi, type SavingsGoal, type Transaction } from './api';
 import { EmptyPanel, Money, TransactionList } from './finance';
 import { todayInMinsk } from './form';
+import { PlanningError, usePlanningData } from './planning';
+import { PaymentList } from './recurring';
 
 const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'short', year: '2-digit', timeZone: 'UTC' });
 
@@ -157,6 +159,42 @@ export function AnalyticsReport({ api, compact = false }: { api: FinoraApi; comp
   );
 }
 
+function PlanningOverview({ api }: { api: FinoraApi }) {
+  const today = todayInMinsk();
+  const loadBudgets = useCallback(() => api.budgets(today.slice(0, 7)), [api, today]);
+  const loadPayments = useCallback(() => {
+    const end = new Date(today);
+    end.setUTCDate(end.getUTCDate() + 30);
+    return api.paymentCalendar(today, end.toISOString().slice(0, 10));
+  }, [api, today]);
+  const budgets = usePlanningData(loadBudgets, 'Не удалось загрузить остаток бюджета.');
+  const payments = usePlanningData(loadPayments, 'Не удалось загрузить ближайшие платежи.');
+  const monthly = budgets.data?.find(item => item.kind === 'MONTHLY');
+  const upcoming = payments.data?.filter(item => item.status === 'PLANNED')
+    .sort((first, second) => first.dueDate.localeCompare(second.dueDate)).slice(0, 3) ?? [];
+
+  return <div className="planning-overview">
+    <section aria-labelledby="overview-budget">
+      <div className="section-heading"><h2 id="overview-budget">Остаток бюджета</h2><a href="#budget" className="text-link">Бюджеты</a></div>
+      {budgets.loading ? <p className="muted" role="status">Загружаем бюджет…</p> :
+        budgets.error ? <PlanningError message={budgets.error} retry={budgets.reload} /> :
+          monthly ? <div className="panel planning-card">
+            <strong>{monthly.name}</strong>
+            {monthly.remaining !== null ? <Money amount={monthly.remaining} currency={monthly.currency} /> :
+              <p className="muted">Не хватает курсов для {monthly.missingCurrencies.join(', ')}.</p>}
+            {monthly.status === 'EXCEEDED' && <span className="expense">Лимит достигнут</span>}
+            {monthly.status === 'WARNING' && <span className="planning-warning">Использовано 80% или больше</span>}
+          </div> : <EmptyPanel title="Бюджет на этот месяц не задан." />}
+    </section>
+    <section aria-labelledby="overview-payments">
+      <div className="section-heading"><h2 id="overview-payments">Ближайшие платежи</h2><a href="#calendar" className="text-link">Календарь</a></div>
+      {payments.loading ? <p className="muted" role="status">Загружаем платежи…</p> :
+        payments.error ? <PlanningError message={payments.error} retry={payments.reload} /> :
+          upcoming.length ? <PaymentList payments={upcoming} /> : <EmptyPanel title="В ближайшие 30 дней платежей нет." />}
+    </section>
+  </div>;
+}
+
 export function Dashboard({ api, accounts, transactions, capital, capitalLoading }: {
   api: FinoraApi;
   accounts: Account[];
@@ -184,9 +222,12 @@ export function Dashboard({ api, accounts, transactions, capital, capitalLoading
   }, [api, goalsRetry]);
 
   if (!accounts.length) {
-    return <EmptyPanel title="Добавьте первый счёт, чтобы записывать доходы и расходы.">
-      <a className="button primary" href="#accounts">Создать счёт</a>
-    </EmptyPanel>;
+    return <div className="page-stack">
+      <EmptyPanel title="Добавьте первый счёт, чтобы записывать доходы и расходы.">
+        <a className="button primary" href="#accounts">Создать счёт</a>
+      </EmptyPanel>
+      <PlanningOverview api={api} />
+    </div>;
   }
 
   return (
@@ -209,6 +250,8 @@ export function Dashboard({ api, accounts, transactions, capital, capitalLoading
             <p><Money amount={capital.availableTotal} currency={capital.baseCurrency} /></p>}
         </div>}
       </section>
+
+      <PlanningOverview api={api} />
 
       <section aria-labelledby="overview-goals">
         <div className="section-heading">

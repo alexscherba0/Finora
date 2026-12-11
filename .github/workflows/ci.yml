@@ -62,18 +62,18 @@ jobs:
           POSTGRES_DB: finora
           POSTGRES_USER: finora
           POSTGRES_PASSWORD: finora-local
-        ports:
-          - 55432:5432
         options: >-
-          --health-cmd "pg_isready -U finora -d finora"
+          --health-cmd "pg_isready -h 127.0.0.1 -U finora -d finora"
           --health-interval 3s
           --health-timeout 3s
           --health-retries 15
     steps:
       - uses: actions/checkout@v6
-      - name: Prepare representative balances and history
+      - name: Verify backup and restore with PostgreSQL 16 tools
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          psql "postgresql://finora:finora-local@127.0.0.1:55432/finora" <<'SQL'
+          docker exec -i "$POSTGRES_CONTAINER" psql -U finora -d finora -v ON_ERROR_STOP=1 <<'SQL'
           CREATE TABLE account_balance (
             id uuid PRIMARY KEY,
             balance numeric(16,2) NOT NULL
@@ -92,5 +92,4 @@ jobs:
             ('00000000-0000-0000-0000-000000000011', '00000000-0000-0000-0000-000000000001', NULL, 'INCOME', 110.20, DATE '2026-12-11', 'Income'),
             ('00000000-0000-0000-0000-000000000012', '00000000-0000-0000-0000-000000000001', NULL, 'EXPENSE', 7.03, DATE '2026-12-11', 'Expense');
           SQL
-      - name: Verify backup and restore to separate database
-        run: bash scripts/verify-backup.sh 127.0.0.1 55432 finora finora-local finora finora_restore
+          docker exec -i "$POSTGRES_CONTAINER" bash -s -- 127.0.0.1 5432 finora finora-local finora finora_restore < scripts/verify-backup.sh
