@@ -52,3 +52,45 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  backup-recovery:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: finora
+          POSTGRES_USER: finora
+          POSTGRES_PASSWORD: finora-local
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U finora -d finora"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Prepare representative balances and history
+        run: |
+          psql "postgresql://finora:finora-local@127.0.0.1:55432/finora" <<'SQL'
+          CREATE TABLE account_balance (
+            id uuid PRIMARY KEY,
+            balance numeric(16,2) NOT NULL
+          );
+          CREATE TABLE ledger_entry (
+            id uuid PRIMARY KEY,
+            account_id uuid NOT NULL,
+            category_id uuid,
+            type varchar(7) NOT NULL,
+            amount numeric(16,2) NOT NULL,
+            transaction_date date NOT NULL,
+            note varchar(500)
+          );
+          INSERT INTO account_balance VALUES ('00000000-0000-0000-0000-000000000001', 128.27);
+          INSERT INTO ledger_entry VALUES
+            ('00000000-0000-0000-0000-000000000011', '00000000-0000-0000-0000-000000000001', NULL, 'INCOME', 110.20, DATE '2026-12-11', 'Income'),
+            ('00000000-0000-0000-0000-000000000012', '00000000-0000-0000-0000-000000000001', NULL, 'EXPENSE', 7.03, DATE '2026-12-11', 'Expense');
+          SQL
+      - name: Verify backup and restore to separate database
+        run: bash scripts/verify-backup.sh 127.0.0.1 55432 finora finora-local finora finora_restore

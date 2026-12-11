@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: finora-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/v1/health
+    plan: free
+    autoDeploy: true
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: FINORA_DB_URL
+        sync: false
+      - key: FINORA_DB_USERNAME
+        sync: false
+      - key: FINORA_DB_PASSWORD
+        sync: false
+      - key: FINORA_JWT_SECRET
+        generateValue: true
+      - key: FINORA_FRONTEND_ORIGIN
+        sync: false
+      - key: FINORA_BOOTSTRAP_USERNAME
+        sync: false
+      - key: FINORA_BOOTSTRAP_PASSWORD
+        sync: false

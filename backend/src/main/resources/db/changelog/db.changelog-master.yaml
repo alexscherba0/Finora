@@ -1,1 +1,22 @@
-databaseChangeLog: []
+databaseChangeLog:
+  - include:
+      file: 001-auth.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 002-accounting.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 003-ledger.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 004-currency.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 005-savings.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 006-savings-idempotency.sql
+      relativeToChangelogFile: true
+  - include:
+      file: 007-savings-reserves-available.sql
+      relativeToChangelogFile: true
