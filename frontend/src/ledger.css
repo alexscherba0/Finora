@@ -1,0 +1,57 @@
+.account-card-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.account-card-list > li { min-width: 0; }
+.account-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 68px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  color: var(--text-primary);
+  background: var(--surface);
+  text-align: start;
+}
+button.account-card { cursor: pointer; }
+button.account-card:hover, .account-card[aria-pressed='true'] { border-color: var(--control-border); background: var(--surface-elevated); }
+.account-card[aria-pressed='true'] { border-color: var(--primary); }
+.account-emblem, .category-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--radius-control); background: var(--primary-container); color: var(--primary); }
+.account-emblem[data-currency='USD'], .category-icon[data-type='INCOME'] { color: var(--success); background: var(--income-surface); }
+.account-emblem[data-currency='EUR'], .category-icon[data-type='TRANSFER'] { color: var(--lavender); background: var(--lavender-surface); }
+.account-emblem[data-currency='PLN'], .account-emblem[data-currency='RUB'] { color: var(--warning); background: var(--warning-surface); }
+.account-value { display: grid; gap: 3px; justify-items: end; text-align: end; }
+.ledger-amount.transfer { color: var(--lavender); }
+.money-hidden { letter-spacing: .14em; }
+.transaction-list { padding: 2px 12px; }
+.transaction-list .transaction-date { padding: 12px 4px 5px; border-top: 0; color: var(--text-secondary); font-size: .8125rem; font-weight: 750; }
+.transaction-list .transaction-date + li { border-top: 0; }
+.transaction-date:not(:first-child) { margin-top: 10px; }
+.transaction-row { min-height: 68px; padding: 10px 4px; }
+.transaction-row .row-label strong, .account-card .row-label strong { font-weight: 750; }
+.transaction-row .ledger-amount { justify-items: end; text-align: end; }
+.history-filter { width: 100%; max-width: none; gap: 10px; padding: 14px; }
+.history-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.search-control, .category-control { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.search-control { position: relative; }
+.search-control svg { position: absolute; inset-inline-start: 12px; color: var(--text-secondary); pointer-events: none; }
+.history-filter .search-control input { min-height: 48px; padding-inline-start: 38px; }
+.history-advanced summary { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 44px; color: var(--primary); cursor: pointer; list-style: none; }
+.history-advanced summary::-webkit-details-marker { display: none; }
+.history-advanced[open] > :not(summary) { margin-top: 12px; }
+.transaction-form { --amount-size: clamp(1.7rem, 5vw, 2.35rem); max-width: 700px; }
+.transaction-form .transaction-amounts { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface-elevated); }
+.transaction-form .transaction-amounts input { border: 0; padding: 4px 0; background: transparent; font-size: var(--amount-size); font-weight: 800; font-variant-numeric: tabular-nums; }
+.transaction-form .type-toggle span { min-height: 44px; }
+.transaction-form > .actions > .primary { min-height: 50px; }
+
+@media (max-width: 420px) {
+  .transaction-row, .account-card { gap: 8px; }
+  .transaction-row .money, .account-card .money { font-size: .9rem; }
+  .transaction-row .category-icon, .account-card .account-emblem { width: 34px; height: 34px; }
+}
+
+@media (min-width: 700px) {
+  .accounts-page > .account-card-list { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+}

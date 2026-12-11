@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { errorMessage } from './api';
+import './planning.css';
 
 const monthFormat = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
@@ -13,21 +14,48 @@ export function monthRange(month: string) {
   return { from: `${month}-01`, to: dateAtMonth(month, 1, 0) };
 }
 
-export function MonthPicker({ month, onChange }: { month: string; onChange: (month: string) => void }) {
+export function amountInCents(amount: string) {
+  const [whole, fraction = ''] = amount.split('.');
+  return BigInt(whole + fraction.padEnd(2, '0'));
+}
+
+export function amountFromCents(amount: bigint) {
+  const absolute = amount < 0n ? -amount : amount;
+  return `${amount < 0n ? '-' : ''}${absolute / 100n}.${String(absolute % 100n).padStart(2, '0')}`;
+}
+
+const percentFormat = new Intl.NumberFormat('ru-RU', { style: 'percent', maximumFractionDigits: 1 });
+
+export function planningPercent(ratio: number) {
+  return percentFormat.format(ratio);
+}
+
+export function PlanningSkeleton({ label }: { label: string }) {
+  return <div className="panel planning-skeleton" role="status" aria-label={label}>
+    <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
+  </div>;
+}
+
+export function MonthPicker({ month, onChange, min = '1900-01', max = '9998-12' }: {
+  month: string; onChange: (month: string) => void; min?: string; max?: string;
+}) {
   const label = monthFormat.format(new Date(`${month}-01`));
-  function shift(offset: number) { onChange(dateAtMonth(month, offset, 1).slice(0, 7)); }
+  function select(value: string) {
+    if (/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value) && value >= min && value <= max) onChange(value);
+  }
+  function shift(offset: number) { select(dateAtMonth(month, offset, 1).slice(0, 7)); }
 
   return <div className="month-picker" aria-label="Выбор месяца">
-    <button type="button" className="button secondary" aria-label="Предыдущий месяц" onClick={() => shift(-1)}>
+    <button type="button" className="button secondary" aria-label="Предыдущий месяц" disabled={month <= min} onClick={() => shift(-1)}>
       <ChevronLeft size={18} aria-hidden="true" />
     </button>
     <label className="month-input" title={label}>
       <span className="visually-hidden">Месяц</span>
-      <input type="month" value={month} min="1900-01" max="9998-12" onChange={event => {
-        if (/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(event.target.value)) onChange(event.target.value);
-      }} />
+      <input type="month" key={month} defaultValue={month} min={min} max={max} placeholder="ГГГГ-ММ"
+        onChange={event => select(event.currentTarget.value)}
+        onBlur={event => { event.currentTarget.value = month; }} />
     </label>
-    <button type="button" className="button secondary" aria-label="Следующий месяц" onClick={() => shift(1)}>
+    <button type="button" className="button secondary" aria-label="Следующий месяц" disabled={month >= max} onClick={() => shift(1)}>
       <ChevronRight size={18} aria-hidden="true" />
     </button>
   </div>;

@@ -1,10 +1,25 @@
-import { useState, type FormEvent } from 'react';
-import { LockKeyhole, WalletCards } from 'lucide-react';
+import { useId, useState, type ComponentProps, type FormEvent } from 'react';
+import { Eye, EyeOff, LockKeyhole, WalletCards } from 'lucide-react';
 import { errorMessage, type FinoraApi } from './api';
+import { IconButton } from './ui';
 
 export function Brand({ home }: { home?: boolean }) {
-  const mark = <><span className="brand-icon"><WalletCards aria-hidden="true" size={20} /></span>Finora</>;
+  const mark = <><span className="brand-icon"><WalletCards aria-hidden="true" size={21} /></span><span>finora<span className="brand-dot" aria-hidden="true">.</span></span></>;
   return home ? <a className="brand" href="#home" aria-label="Finora — главная">{mark}</a> : <span className="brand">{mark}</span>;
+}
+
+function PasswordField({ label, ...input }: ComponentProps<'input'> & { label: string }) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  const Icon = visible ? EyeOff : Eye;
+  return <div className="input-field">
+    <label htmlFor={id}>{label}</label>
+    <div className="password-control">
+      <input {...input} id={id} type={visible ? 'text' : 'password'} required />
+      <IconButton aria-label={visible ? 'Скрыть пароль' : 'Показать пароль'}
+        aria-controls={id} onClick={() => setVisible(!visible)}><Icon size={19} aria-hidden="true" /></IconButton>
+    </div>
+  </div>;
 }
 
 export function Login({ api, onLogin, notice }: { api: FinoraApi; onLogin: (username: string) => void; notice: string }) {
@@ -31,11 +46,11 @@ export function Login({ api, onLogin, notice }: { api: FinoraApi; onLogin: (user
     <main className="login-screen">
       <div className="login-card">
         <Brand />
-        <form className="panel form-panel" onSubmit={submit}>
-          <h1>Вход в Finora</h1>
+        <form className="panel form-panel login-form" onSubmit={submit} aria-busy={busy}>
+          <div className="login-intro"><h1>Вход в аккаунт</h1><p>Откройте свои счета и операции.</p></div>
           {notice && <p className="form-notice" role="status">{notice}</p>}
           <label>Логин<input name="username" autoComplete="username" autoCapitalize="none" maxLength={64} required /></label>
-          <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
+          <PasswordField label="Пароль" name="password" autoComplete="current-password" />
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="button primary" disabled={busy}>{busy ? 'Вход…' : 'Войти'}</button>
         </form>

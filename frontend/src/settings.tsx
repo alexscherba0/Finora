@@ -182,7 +182,7 @@ export function CurrencySettings({ api, catalog, onChanged }: { api: FinoraApi; 
   }
 
   return (
-    <div className="page-stack">
+    <div className="page-stack currencies-layout">
       <form className="panel form-panel" onSubmit={baseForm.submit}>
         <h2>Основная валюта</h2>
         <p className="muted">В ней отображается общий капитал.</p>
@@ -214,7 +214,7 @@ export function CurrencySettings({ api, catalog, onChanged }: { api: FinoraApi; 
         {syncNotice && <p className="form-notice" role="status">{syncNotice}</p>}
         <button className="button secondary" disabled={syncForm.busy}>{syncForm.busy ? 'Загрузка…' : 'Загрузить курсы'}</button>
       </form>
-      <section aria-label="История курсов" className="page-stack">
+      <section aria-label="История курсов" className="page-stack rates-history">
         <div className="section-heading"><h2>История курсов</h2></div>
         <form className="panel form-panel" onSubmit={search} key={[filters.currency, filters.from, filters.to].join('/')}>
           <label>Валюта истории<select name="currency" defaultValue={filters.currency}><ForeignOptions catalog={catalog} /></select></label>

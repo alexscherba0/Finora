@@ -1,25 +1,31 @@
-import { useState, type ReactNode } from 'react';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CirclePlus, WalletCards } from 'lucide-react';
-import { currencies, type Account, type Capital, type CatalogCurrency, type Currency, type FinoraApi, type Transaction } from './api';
-import { decimalInput, input, useSubmit } from './form';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { ArrowLeftRight, BriefcaseBusiness, Bus, CirclePlus, Coffee, CreditCard, Gift, HeartPulse, House, ReceiptText, ShoppingBasket, Tag, Wallet, WalletCards } from 'lucide-react';
+import { currencies, type Account, type Analytics, type CatalogCurrency, type Currency, type FinoraApi, type Transaction, type TransactionType } from './api';
+import { decimalInput, input, todayInMinsk, useSubmit } from './form';
 import { formatDate } from './dates';
+import { useAmountVisibility } from './ui';
+import './ledger.css';
 
 export { formatDate } from './dates';
 
 const integerFormat = new Intl.NumberFormat('ru-RU');
 const rateFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 8, useGrouping: false });
 
-export function Money({ amount, currency }: { amount: string; currency: Currency }) {
+export function Money({ amount, currency, showPositive = false }: { amount: string; currency: Currency; showPositive?: boolean }) {
+  const { hidden } = useAmountVisibility();
+  if (hidden) return <span className="money money-hidden" role="img" aria-label="Сумма скрыта">••••</span>;
   const [whole, fraction = ''] = amount.replace(/^-/, '').split('.');
   return (
     <span className="money">
-      {amount.startsWith('-') && '−'}{integerFormat.format(BigInt(whole))},{fraction.padEnd(2, '0')}{' '}
+      {amount.startsWith('-') ? '−' : showPositive ? '+' : ''}{integerFormat.format(BigInt(whole))},{fraction.padEnd(2, '0')}{'\u00a0'}
       <span className="currency">{currency}</span>
     </span>
   );
 }
 
 function TransferRate({ rate, source, target }: { rate: string; source: Currency; target: Currency }) {
+  const { hidden } = useAmountVisibility();
+  if (hidden) return null;
   const formatted = rateFormat.format(Number(rate));
   const exact = Number(formatted.replace(',', '.')) === Number(rate);
   return <span className="row-meta" title={`1 ${source} = ${rate.replace('.', ',')} ${target}`}>
@@ -39,122 +45,113 @@ export function AccountOptions({ accounts }: { accounts: Account[] }) {
   ))}</>;
 }
 
-function AccountRow({ account, selected, select }: { account: Account; selected?: boolean; select?: () => void }) {
+const categorySymbols = [
+  [/продукт|супермаркет|магазин|покупк/i, ShoppingBasket],
+  [/зарплат|работ|преми/i, BriefcaseBusiness],
+  [/кофе|кафе|ресторан/i, Coffee],
+  [/транс|авто|такси/i, Bus],
+  [/аптек|здоров|врач/i, HeartPulse],
+  [/жил|дом|аренд/i, House],
+  [/подар/i, Gift],
+  [/комисс|платёж|платеж|связь/i, ReceiptText],
+] as const;
+
+const entryTypeLabels: Record<TransactionType, string> = { EXPENSE: 'Расход', INCOME: 'Доход', TRANSFER: 'Перевод' };
+
+export function CategoryIcon({ name, type = 'EXPENSE' }: { name: string | null; type?: TransactionType }) {
+  const Icon = type === 'TRANSFER' ? ArrowLeftRight : categorySymbols.find(([pattern]) => pattern.test(name ?? ''))?.[1] ?? (type === 'INCOME' ? BriefcaseBusiness : Tag);
+  return <span className="category-icon" data-type={type}><Icon size={19} aria-hidden="true" /></span>;
+}
+
+export function AccountCard({ account, selected, select, equivalent }: {
+  account: Account;
+  selected?: boolean;
+  select?: () => void;
+  equivalent?: { amount: string; currency: Currency };
+}) {
+  const Icon = /карт/i.test(account.name) ? CreditCard : /налич|кошел/i.test(account.name) ? Wallet : WalletCards;
   const details = (
     <>
-      <span className="row-icon"><WalletCards size={18} aria-hidden="true" /></span>
+      <span className="account-emblem" data-currency={account.currency}><Icon size={20} aria-hidden="true" /></span>
       <span className="row-label">
         <strong>{account.name}</strong>
-        {account.archived && <span className="row-meta">В архиве</span>}
+        <span className="row-meta">{account.currency}{account.archived ? ' · В архиве' : ''}</span>
       </span>
-      <Money amount={account.balance} currency={account.currency} />
+      <span className="account-value">
+        <Money amount={account.balance} currency={account.currency} />
+        {equivalent && equivalent.currency !== account.currency && <span className="row-meta">≈ <Money {...equivalent} /></span>}
+      </span>
     </>
   );
   return (
     <li>
       {select ? (
-        <button type="button" className="list-row selectable" onClick={select} aria-pressed={selected}>{details}</button>
+        <button type="button" className="account-card" onClick={select} aria-pressed={selected}>{details}</button>
       ) : (
-        <div className="list-row">{details}</div>
+        <div className="account-card">{details}</div>
       )}
     </li>
   );
 }
 
-export function TransactionList({ accounts, transactions, actions }: {
+export function TransactionList({ accounts, transactions, actions, groupByDate = false }: {
   accounts: Account[];
   transactions: Transaction[];
   actions?: (transaction: Transaction) => ReactNode;
+  groupByDate?: boolean;
 }) {
   const accountsById = new Map(accounts.map(account => [account.id, account]));
   if (!transactions.length) return <EmptyPanel title="Операций пока нет." />;
 
+  const today = todayInMinsk();
+  const previousDay = new Date(`${today}T00:00:00Z`);
+  previousDay.setUTCDate(previousDay.getUTCDate() - 1);
+  const yesterday = previousDay.toISOString().slice(0, 10);
+
   return (
-    <ul className="ledger-list">
-      {transactions.map(transaction => {
+    <ul className="ledger-list transaction-list">
+      {transactions.map((transaction, index) => {
         const account = accountsById.get(transaction.accountId);
         const isIncome = transaction.type === 'INCOME';
         const isTransfer = transaction.type === 'TRANSFER';
         const target = transaction.targetAccountId ? accountsById.get(transaction.targetAccountId) : undefined;
-        const Icon = isTransfer ? ArrowLeftRight : isIncome ? ArrowDownLeft : ArrowUpRight;
-        const tone = isTransfer ? '' : isIncome ? 'income' : 'expense';
+        const tone = isTransfer ? 'transfer' : isIncome ? 'income' : 'expense';
+        const dayLabel = transaction.date === today ? 'Сегодня' : transaction.date === yesterday ? 'Вчера' : formatDate(transaction.date);
         return (
-          <li key={transaction.id}>
-            <div className="list-row">
-              <span className={'row-icon ' + tone}><Icon size={18} aria-hidden="true" /></span>
+          <Fragment key={transaction.id}>
+          {groupByDate && transactions[index - 1]?.date !== transaction.date && (
+            <li className="transaction-date"><time dateTime={transaction.date}>{dayLabel}</time></li>
+          )}
+          <li className="transaction-item">
+            <div className="list-row transaction-row">
+              <CategoryIcon name={transaction.categoryName} type={transaction.type} />
               <div className="row-label">
-                <strong>{isTransfer ? 'Перевод' : transaction.categoryName}</strong>
+                <strong>{isTransfer ? 'Перевод' : transaction.categoryName ?? entryTypeLabels[transaction.type]}</strong>
                 <span className="row-meta">
-                  {account && <>{account.name}{target && <> → {target.name}</>} · </>}
-                  <time dateTime={transaction.date}>{formatDate(transaction.date)}</time>
+                  <span className="visually-hidden">{entryTypeLabels[transaction.type]} · </span>
+                  {!groupByDate && <><time dateTime={transaction.date}>{dayLabel}</time>{account && ' · '}</>}
+                  {account && <>{account.name}{target && <> → {target.name}</>}</>}
                 </span>
                 {transaction.note && <span className="row-meta">{transaction.note}</span>}
                 {isTransfer && account && target && transaction.exchangeRate && account.currency !== target.currency &&
                   <TransferRate rate={transaction.exchangeRate} source={account.currency} target={target.currency} />}
+                {isTransfer && account && transaction.fee && Number(transaction.fee) > 0 && (
+                  <span className="row-meta">Комиссия <Money amount={transaction.fee} currency={account.currency} /></span>
+                )}
               </div>
               {account && (
                 <strong className={'ledger-amount ' + tone}>
-                  <span>{isIncome && '+'}<Money amount={isIncome ? transaction.amount : '-' + transaction.amount} currency={account.currency} /></span>
-                  {target && transaction.targetAmount && <span>+<Money amount={transaction.targetAmount} currency={target.currency} /></span>}
+                  <Money amount={isIncome ? transaction.amount : '-' + transaction.amount} currency={account.currency} showPositive={isIncome} />
+                  {target && transaction.targetAmount && <Money amount={transaction.targetAmount} currency={target.currency} showPositive />}
                 </strong>
               )}
             </div>
             {actions?.(transaction)}
           </li>
+          </Fragment>
         );
       })}
     </ul>
-  );
-}
-
-export function Overview({ accounts, transactions, capital, capitalLoading }: {
-  accounts: Account[];
-  transactions: Transaction[];
-  capital?: Capital;
-  capitalLoading: boolean;
-}) {
-  if (!accounts.length) {
-    return <EmptyPanel title="Добавьте первый счёт, чтобы записывать доходы и расходы."><a className="button primary" href="#accounts">Создать счёт</a></EmptyPanel>;
-  }
-  const displayedAccounts = accounts.filter(account => !account.archived);
-  return (
-    <div className="page-stack">
-      <section className="panel capital-panel" aria-labelledby="overview-capital">
-        <div className="section-heading">
-          <h2 id="overview-capital">Общий капитал</h2>
-          <a href="#currencies" className="text-link">Валюты и курсы</a>
-        </div>
-        {capital ?
-          capital.total === null ?
-            <div className="capital-details">
-              <p>Не хватает курсов для {capital.missingCurrencies.join(', ')}.</p>
-              {capital.knownTotal !== undefined && <p>Часть с известными курсами: <Money amount={capital.knownTotal} currency={capital.baseCurrency} /></p>}
-            </div> :
-            <div className="capital-value"><Money amount={capital.total} currency={capital.baseCurrency} /></div>
-          : <p className="muted" role="status">{capitalLoading ? 'Рассчитываем капитал…' : 'Капитал временно недоступен.'}</p>}
-        {capital?.availableTotal !== undefined && <div className="capital-details">
-          <strong>Доступно для расходов</strong>
-          {capital.availableTotal === null ?
-            <p>Не хватает курсов для {capital.availableMissingCurrencies?.join(', ')}.</p> :
-            <p><Money amount={capital.availableTotal} currency={capital.baseCurrency} /></p>}
-        </div>}
-      </section>
-      <section aria-labelledby="overview-accounts">
-        <div className="section-heading">
-          <h2 id="overview-accounts">Счета</h2>
-          <a href="#accounts" className="text-link">Все счета</a>
-        </div>
-        {displayedAccounts.length ? <ul className="ledger-list">{displayedAccounts.map(account => <AccountRow key={account.id} account={account} />)}</ul>
-          : <EmptyPanel title="Все счета в архиве." />}
-      </section>
-      <section aria-labelledby="overview-history">
-        <div className="section-heading">
-          <h2 id="overview-history">Последние операции</h2>
-          <a href="#transactions" className="text-link">Вся история</a>
-        </div>
-        <TransactionList accounts={accounts} transactions={transactions} />
-      </section>
-    </div>
   );
 }
 
@@ -173,7 +170,7 @@ function AccountForm({ api, catalog, account, onSaved, onCancel }: {
   }, 'Не удалось сохранить счёт. Проверьте название и начальный баланс.');
 
   return (
-    <form className="panel form-panel" onSubmit={submit}>
+    <form className="panel form-panel account-form" onSubmit={submit}>
       <h2>{account ? 'Редактирование счёта' : 'Новый счёт'}</h2>
       <label>Название<input name="name" defaultValue={account?.name} placeholder="Например, основная карта" maxLength={120} required /></label>
       <div className="form-grid">
@@ -193,13 +190,27 @@ function AccountForm({ api, catalog, account, onSaved, onCancel }: {
   );
 }
 
-export function Accounts({ api, accounts, catalog, onChanged, renderHistory }: {
+export function Accounts({ api, accounts, catalog, revision, onChanged, renderHistory }: {
   api: FinoraApi;
   accounts: Account[];
   catalog: CatalogCurrency[];
+  revision: number;
   onChanged: (account?: Account) => void;
   renderHistory: (account: Account) => ReactNode;
 }) {
+  const [report, setReport] = useState<Analytics>();
+
+  useEffect(() => {
+    let active = true;
+    const date = todayInMinsk();
+    api.analytics(date, date).then(result => {
+      if (active) setReport(result);
+    }).catch(() => {
+      if (active) setReport(undefined);
+    });
+    return () => { active = false; };
+  }, [api, revision]);
+
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -224,7 +235,7 @@ export function Accounts({ api, accounts, catalog, onChanged, renderHistory }: {
   }
 
   return (
-    <div className="page-stack">
+    <div className="page-stack accounts-page">
       {accounts.length > 0 && (
         <div className="section-heading">
           <h2>Ваши счета</h2>
@@ -240,11 +251,15 @@ export function Accounts({ api, accounts, catalog, onChanged, renderHistory }: {
       )}
       {account && (
         <>
-          <ul className="ledger-list" aria-label="Выбор счёта">
-            {accounts.map(item => <AccountRow key={item.id} account={item} selected={item.id === account.id} select={() => select(item.id)} />)}
+          <ul className="account-card-list" aria-label="Выбор счёта">
+            {accounts.map(item => {
+              const estimate = report?.accounts.find(position => position.accountId === item.id)?.baseValue.total;
+              const equivalent = report && estimate != null ? { amount: estimate, currency: report.baseCurrency } : undefined;
+              return <AccountCard key={item.id} account={item} equivalent={equivalent} selected={item.id === account.id} select={() => select(item.id)} />;
+            })}
           </ul>
           {!account.archived && !creating && !editing && !archiving && (
-            <div className="actions">
+            <div className="actions account-actions">
               <button type="button" className="button secondary" onClick={() => setEditing(true)}>Редактировать счёт</button>
               <button type="button" className="button secondary" onClick={() => setArchiving(true)}>В архив</button>
             </div>

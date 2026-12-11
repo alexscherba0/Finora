@@ -3,7 +3,7 @@ import { type Account, type Category, type Currency, type FinoraApi, type Paymen
 import { EmptyPanel, Money, formatDate } from './finance';
 import { decimalInput, input, todayInMinsk, useSubmit } from './form';
 import { categoryLabel } from './ledger';
-import { MonthPicker, PlanningError, monthRange, usePlanningData } from './planning';
+import { amountFromCents, amountInCents, MonthPicker, PlanningError, PlanningSkeleton, monthRange, usePlanningData } from './planning';
 
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 const frequencies: Record<PaymentFrequency, string> = { WEEKLY: 'Каждую неделю', MONTHLY: 'Каждый месяц', QUARTERLY: 'Каждый квартал', YEARLY: 'Каждый год' };
@@ -20,7 +20,7 @@ function CalendarDays({ month, payments, selected, onChange }: {
     if (payment.status !== 'CANCELED') counts.set(payment.dueDate, (counts.get(payment.dueDate) ?? 0) + 1);
   }
   const today = todayInMinsk();
-  return <section className="panel planning-card" aria-label="Дни месяца">
+  return <section className="panel planning-card calendar-grid-card" aria-label="Дни месяца">
     <div className="payment-grid">
       {weekdays.map(day => <span key={day} className="payment-weekday" aria-hidden="true">{day}</span>)}
       {Array.from({ length: firstDay }, (_, index) => <span key={`blank-${index}`} aria-hidden="true" />)}
@@ -117,8 +117,8 @@ export function PaymentList({ payments, confirm }: { payments: PaymentOccurrence
       return <li className="planning-list-row" key={item.id}>
         <div className="planning-item"><strong>{item.name}</strong>
           <span className="row-meta">{formatDate(item.dueDate)} · {paymentKinds[item.kind]}</span>
-          {item.status === 'PAID' ? <span className="income">Оплачен{item.paidDate ? ` ${formatDate(item.paidDate)}` : ''}</span> :
-            item.status === 'CANCELED' ? <span className="muted">Отменён</span> : overdue ? <span className="expense">Просрочен</span> : null}</div>
+          {item.status === 'PAID' ? <span className="calendar-status income">Оплачен{item.paidDate ? ` ${formatDate(item.paidDate)}` : ''}</span> :
+            <span className={`calendar-status ${overdue ? 'expense' : 'muted'}`}>{item.status === 'CANCELED' ? 'Отменён' : overdue ? 'Просрочен' : 'Запланирован'}</span>}</div>
         <div className="planning-item planning-item-end"><strong><Money amount={item.amount} currency={item.currency} /></strong>
           {confirm && item.status === 'PLANNED' && <button type="button" className="button secondary" onClick={() => confirm(item)}>Отметить оплату</button>}
         </div>
@@ -174,14 +174,33 @@ export function FinancialCalendar({ api, accounts, categories, onChanged }: {
     templates.reload();
   }, 'Не удалось архивировать платёж.');
   const shown = calendar.data?.filter(item => !selected || selected === item.dueDate) ?? [];
+  const upcomingTotals = new Map<PaymentOccurrence['currency'], bigint>();
+  const today = todayInMinsk();
+  const latestCalendarMonth = String(Number(today.slice(0, 4)) + 10) + today.slice(4, 7);
+  for (const item of shown) {
+    if (item.status === 'PLANNED' && item.dueDate >= today) {
+      upcomingTotals.set(item.currency, (upcomingTotals.get(item.currency) ?? 0n) + amountInCents(item.amount));
+    }
+  }
   const canCreate = accounts.some(account => !account.archived) && categories.some(category => category.type === 'EXPENSE' && !category.archived);
 
   return <div className="page-stack">
-    <MonthPicker month={month} onChange={value => { setMonth(value); setSelected(undefined); setConfirming(undefined); }} />
-    {calendar.loading && <p className="muted" role="status">Загружаем календарь…</p>}
+    <MonthPicker month={month} min="2000-01" max={latestCalendarMonth} onChange={value => {
+      setMonth(value);
+      setSelected(undefined);
+      setConfirming(undefined);
+    }} />
+    {calendar.loading && <PlanningSkeleton label="Загружаем календарь" />}
     {calendar.error && <PlanningError message={calendar.error} retry={calendar.reload} />}
-    {calendar.data && <>
+    {calendar.data && <div className="calendar-month">
       <CalendarDays month={month} payments={calendar.data} selected={selected} onChange={setSelected} />
+      <div className="calendar-events">
+      <h2>{selected ? `Платежи · ${formatDate(selected)}` : 'Платежи месяца'}</h2>
+      {upcomingTotals.size > 0 && <div className="panel calendar-summary">
+        <p className="row-meta">Предстоит оплатить</p>
+        <div className="goal-overview-row">{[...upcomingTotals].map(([currency, total]) =>
+          <Money key={currency} amount={amountFromCents(total)} currency={currency} />)}</div>
+      </div>}
       {confirming && <ConfirmPayment key={confirming.id} api={api} payment={confirming} onCancel={() => setConfirming(undefined)} onSaved={() => {
         setConfirming(undefined);
         calendar.reload();
@@ -189,7 +208,8 @@ export function FinancialCalendar({ api, accounts, categories, onChanged }: {
       }} />}
       {shown.length ? <PaymentList payments={shown} confirm={setConfirming} /> :
         <EmptyPanel title={selected ? 'На этот день платежей нет.' : 'В этом месяце платежей нет.'} />}
-    </>}
+      </div>
+    </div>}
 
     <section className="page-stack" aria-label="Регулярные платежи">
       <div className="section-heading">

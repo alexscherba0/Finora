@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
+import { CirclePlus, Flag, PiggyBank, ShieldCheck, Target } from 'lucide-react';
 import { currencies, errorMessage, type Account, type FinoraApi, type SavingsGoal, type SavingsOperation, type SavingsOperationType } from './api';
 import { Money } from './finance';
 import { formatDate } from './dates';
 import { decimalInput, input, todayInMinsk, useSubmit } from './form';
+import { amountFromCents, amountInCents, planningPercent, PlanningSkeleton } from './planning';
 
 const statusNames = { ACTIVE: 'Накопление', PAUSED: 'Приостановлена', ARCHIVED: 'В архиве' } as const;
 const priorityNames = { LOW: 'Низкий', MEDIUM: 'Обычный', HIGH: 'Высокий' } as const;
+const priorityIcons = { LOW: PiggyBank, MEDIUM: Target, HIGH: Flag } as const;
 
 export function Savings({ api, accounts, onChanged }: {
   api: FinoraApi;
@@ -71,7 +74,7 @@ export function Savings({ api, accounts, onChanged }: {
     onChanged();
   }, 'Не удалось сохранить операцию копилки.');
 
-  if (loading) return <p className="muted" role="status">Загружаем копилки…</p>;
+  if (loading) return <PlanningSkeleton label="Загружаем копилки…" />;
 
   return (
     <div className="page-stack">
@@ -79,9 +82,9 @@ export function Savings({ api, accounts, onChanged }: {
         <p className="form-error" role="alert">{loadError}</p>
         <button className="button secondary" onClick={() => setRevision(value => value + 1)}>Повторить</button>
       </div>}
-      <div className="section-heading">
+      <div className="section-heading goal-toolbar">
         <h2>Финансовые цели</h2>
-        {!createOpen && <button className="button secondary" onClick={() => setCreateOpen(true)}>Новая копилка</button>}
+        {!createOpen && <button className="button primary" onClick={() => setCreateOpen(true)}><CirclePlus size={18} aria-hidden="true" /><span>Новая копилка</span></button>}
       </div>
       {createOpen && <form className="panel form-panel" onSubmit={create.submit}>
         <h2>Новая копилка</h2>
@@ -108,22 +111,29 @@ export function Savings({ api, accounts, onChanged }: {
       {!goals.length && !createOpen && <div className="empty-panel">
         <p>Копилок пока нет. Создайте цель, чтобы начать откладывать.</p>
       </div>}
-      {goals.map(goal => {
+      <div className="goal-cards">{goals.map(goal => {
         const availableAccounts = accounts.filter(account => !account.archived && account.currency === goal.currency);
-        const isComplete = Number(goal.balance) >= Number(goal.targetAmount);
-        return <section className="panel savings-goal" key={goal.id} aria-label={goal.name}>
-          <div className="section-heading">
+        const balance = amountInCents(goal.balance);
+        const remaining = amountInCents(goal.targetAmount) - balance;
+        const isComplete = remaining <= 0n;
+        const Icon = isComplete ? ShieldCheck : priorityIcons[goal.priority];
+        return <section className="panel savings-goal rose-goal" key={goal.id} aria-label={goal.name} data-priority={goal.priority}>
+          <div className="goal-card-title">
+            <span className="planning-symbol"><Icon size={21} aria-hidden="true" /></span>
             <div className="row-label">
               <h2>{goal.name}</h2>
-              <span className="row-meta">{statusNames[goal.status]} · Приоритет: {priorityNames[goal.priority]} · до {formatDate(goal.targetDate)}</span>
+              <span className="row-meta">{statusNames[goal.status]} · {priorityNames[goal.priority]} приоритет</span>
             </div>
-            <Money amount={goal.balance} currency={goal.currency} />
+            <strong className="goal-percent">{planningPercent(Number(goal.progressPercent) / 100)}</strong>
           </div>
-          <div className="savings-target">
+          <div className="goal-balance"><strong><Money amount={goal.balance} currency={goal.currency} /></strong>
             <span>из <Money amount={goal.targetAmount} currency={goal.currency} /></span>
-            <span>{goal.progressPercent}%</span>
           </div>
-          <progress aria-label={`Прогресс ${goal.name}`} max={100} value={Number(goal.progressPercent)} />
+          <progress className="rose-progress" aria-label={`Прогресс ${goal.name}`} max={100} value={Number(goal.progressPercent)} />
+          <div className="goal-target-details">
+            {isComplete ? <strong className="income">Цель достигнута</strong> : <span>Осталось <Money amount={amountFromCents(remaining)} currency={goal.currency} /></span>}
+            <span>До {formatDate(goal.targetDate)}</span>
+          </div>
           <div className="savings-metrics">
             <span>Рекомендуемый взнос в месяц <Money amount={goal.monthlyContribution} currency={goal.currency} /></span>
             <span>Прогноз: {goal.forecastDate ? formatDate(goal.forecastDate) : 'недоступен'}</span>
@@ -133,7 +143,7 @@ export function Savings({ api, accounts, onChanged }: {
             {goal.reserves.map(reserve => <span key={reserve.accountId}>{reserve.accountName} · <Money amount={reserve.amount} currency={goal.currency} /></span>)}
           </div>}
           <div className="actions">
-            {goal.status !== 'ARCHIVED' && <button type="button" className="button secondary"
+            {goal.status !== 'ARCHIVED' && <button type="button" className="button primary"
               disabled={!availableAccounts.length || goal.status !== 'ACTIVE'}
               onClick={() => setOperation({ goal, type: 'DEPOSIT' })}>Пополнить</button>}
             {Number(goal.balance) > 0 && <button type="button" className="button secondary" disabled={!availableAccounts.length}
@@ -173,7 +183,7 @@ export function Savings({ api, accounts, onChanged }: {
           </form>}
           <GoalHistory key={goal.id + revision} api={api} goal={goal} accounts={accounts} />
         </section>;
-      })}
+      })}</div>
     </div>
   );
 }

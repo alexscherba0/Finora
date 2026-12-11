@@ -119,7 +119,7 @@ function button(text: string) {
 
 it('requires sign-in before showing financial data', () => {
   act(() => root.render(<App />));
-  expect(container.querySelector('h1')?.textContent).toBe('Вход в Finora');
+  expect(container.querySelector('h1')?.textContent).toBe('Вход в аккаунт');
   expect(container.querySelector('nav')).toBeNull();
 });
 

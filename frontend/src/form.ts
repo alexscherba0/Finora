@@ -34,5 +34,7 @@ export function decimalInput(data: FormData, name: string) {
 const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Minsk', year: 'numeric', month: '2-digit', day: '2-digit' });
 
 export function todayInMinsk() {
-  return dayFormat.format(new Date());
+  const parts = dayFormat.formatToParts(new Date());
+  const part = (type: 'year' | 'month' | 'day') => parts.find(item => item.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }

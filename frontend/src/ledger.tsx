@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ChevronLeft, ChevronRight, Pencil, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pencil, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { errorMessage, type Account, type Category, type CategoryType, type FinoraApi, type Transaction, type TransactionFilters, type TransactionPage, type TransactionSort, type TransactionType } from './api';
-import { AccountOptions, EmptyPanel, TransactionList } from './finance';
+import { AccountOptions, CategoryIcon, EmptyPanel, TransactionList } from './finance';
 import { decimalInput, input, todayInMinsk, useSubmit } from './form';
+import { ConfirmDialog, Skeleton } from './ui';
 
 const moneyPattern = '[0-9]{1,14}([,.][0-9]{1,2})?';
 const pageSize = 20;
@@ -24,6 +25,7 @@ export function TransactionForm({ api, accounts, categories, transaction, onSave
   const [type, setType] = useState<TransactionType>(transaction?.type ?? 'EXPENSE');
   const [accountId, setAccountId] = useState(transaction?.accountId ?? accounts.find(account => !account.archived)?.id ?? '');
   const [targetId, setTargetId] = useState(transaction?.targetAccountId ?? '');
+  const [categoryId, setCategoryId] = useState(transaction?.categoryId ?? '');
   const senderAccounts = accounts.filter(account => !account.archived || account.id === transaction?.accountId);
   const targetAccounts = accounts.filter(account => account.id !== accountId && (!account.archived || account.id === transaction?.targetAccountId));
   const account = senderAccounts.find(item => item.id === accountId);
@@ -55,16 +57,29 @@ export function TransactionForm({ api, accounts, categories, transaction, onSave
     : [['EXPENSE', 'Расход'], ['INCOME', 'Доход'], ...(!transaction && accounts.filter(item => !item.archived).length > 1 ? [['TRANSFER', 'Перевод']] as const : [])];
 
   return (
-    <form className="panel form-panel" onSubmit={submit}>
+    <form className="panel form-panel transaction-form" onSubmit={submit} aria-busy={busy}>
       {transaction && <h2>{isTransfer ? 'Редактирование перевода' : 'Редактирование операции'}</h2>}
       {options.length > 1 && (
         <fieldset className="type-toggle">
           <legend className="visually-hidden">Тип операции</legend>
           {options.map(([value, label]) => (
-            <label key={value}><input type="radio" name="type" value={value} checked={type === value} onChange={() => setType(value)} /><span>{label}</span></label>
+            <label key={value}><input type="radio" name="type" value={value} checked={type === value} onChange={() => {
+              setType(value);
+              setCategoryId(transaction?.type === value ? transaction.categoryId ?? '' : '');
+            }} /><span>{label}</span></label>
           ))}
         </fieldset>
       )}
+      <div className="form-grid transaction-amounts">
+        <label>{isTransfer ? 'Сумма списания' : 'Сумма'}{account && ', ' + account.currency}
+          <input name="amount" defaultValue={transaction?.amount.replace('.', ',')} inputMode="decimal" placeholder="0,00" pattern={moneyPattern} required />
+        </label>
+        {isTransfer && target && !sameCurrency && (
+          <label>Сумма зачисления, {target.currency}
+            <input name="targetAmount" defaultValue={transaction?.targetAmount?.replace('.', ',')} inputMode="decimal" placeholder="0,00" pattern={moneyPattern} required />
+          </label>
+        )}
+      </div>
       <label>{isTransfer ? 'Со счёта' : 'Счёт'}<select name="accountId" value={accountId} onChange={event => {
         const id = event.target.value;
         setAccountId(id);
@@ -76,16 +91,6 @@ export function TransactionForm({ api, accounts, categories, transaction, onSave
           <AccountOptions accounts={targetAccounts} />
         </select></label>
       )}
-      <div className="form-grid">
-        <label>{isTransfer ? 'Сумма списания' : 'Сумма'}{account && ', ' + account.currency}
-          <input name="amount" defaultValue={transaction?.amount.replace('.', ',')} inputMode="decimal" placeholder="0,00" pattern={moneyPattern} required />
-        </label>
-        {isTransfer && target && !sameCurrency && (
-          <label>Сумма зачисления, {target.currency}
-            <input name="targetAmount" defaultValue={transaction?.targetAmount?.replace('.', ',')} inputMode="decimal" placeholder="0,00" pattern={moneyPattern} required />
-          </label>
-        )}
-      </div>
       <label>Дата<input type="date" name="date" defaultValue={transaction?.date ?? todayInMinsk()} required /></label>
       {isTransfer && (
         <label>Комиссия{account && ', ' + account.currency}
@@ -94,11 +99,12 @@ export function TransactionForm({ api, accounts, categories, transaction, onSave
         </label>
       )}
       {!isTransfer && filteredCategories.length > 0 && (
-        <label>Категория<select key={type} name="categoryId" defaultValue={transaction?.type === type ? transaction.categoryId ?? '' : ''} required>
+        <label>Категория<span className="category-control"><CategoryIcon name={categories.find(category => category.id === categoryId)?.name ?? null} type={type} />
+          <select key={type} name="categoryId" defaultValue={transaction?.type === type ? transaction.categoryId ?? '' : ''} onChange={event => setCategoryId(event.target.value)} required>
           <option value="" disabled>Выберите категорию</option>
           {filteredCategories.map(category =>
             <option key={category.id} value={category.id}>{categoryLabel(category, categories)}{category.archived ? ' · архив' : ''}</option>)}
-        </select></label>
+        </select></span></label>
       )}
       <label>Комментарий<textarea name="note" defaultValue={transaction?.note ?? ''} rows={2} maxLength={500} placeholder="Необязательно" /></label>
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -177,17 +183,18 @@ export function History({ api, accounts, categories, revision, accountId, onChan
   }} onCancel={() => setEditing(undefined)} />;
 
   return (
-    <div className="page-stack">
+    <div className="page-stack history-page">
       {!accountId && <div className="list-actions"><a className="button primary" href="#add">Добавить операцию</a></div>}
-      <details className="panel filter-panel" open={accountId ? undefined : true}>
-        <summary>Поиск и фильтры</summary>
-        <form className="form-panel" key={filterVersion} onSubmit={applyFilters} onReset={event => {
+      <form className="panel form-panel history-filter" key={filterVersion} onSubmit={applyFilters} onReset={event => {
           event.preventDefault();
           setFilterVersion(value => value + 1);
           setFilters({});
           setRemoving(undefined);
         }}>
-          <label>Поиск<input name="query" defaultValue={filters.query} type="search" placeholder="Комментарий, категория или счёт" maxLength={200} /></label>
+          <div className="history-search"><label><span className="visually-hidden">Поиск операций</span><span className="search-control"><Search size={18} aria-hidden="true" /><input name="query" defaultValue={filters.query} type="search" placeholder="Комментарий, категория или счёт" maxLength={200} /></span></label>
+            <button className="button primary" type="submit">Применить</button></div>
+          <details className="history-advanced">
+            <summary><SlidersHorizontal size={18} aria-hidden="true" /> Фильтры и сортировка</summary>
           <div className="form-grid">
             <label>Тип<select name="type" defaultValue={filters.type ?? ''}>
               <option value="">Все операции</option><option value="INCOME">Доходы</option><option value="EXPENSE">Расходы</option><option value="TRANSFER">Переводы</option>
@@ -208,22 +215,20 @@ export function History({ api, accounts, categories, revision, accountId, onChan
               <option value="amountDesc">По убыванию суммы</option><option value="amountAsc">По возрастанию суммы</option>
             </select></label>
           </div>
-          <div className="actions"><button className="button primary">Применить</button><button type="reset" className="button secondary">Сбросить</button></div>
-        </form>
-      </details>
+          <div className="actions"><button type="reset" className="button secondary">Сбросить</button></div>
+          </details>
+      </form>
       {reportError && <div className="error-panel"><p className="form-error" role="alert">{reportError}</p><button className="button secondary" onClick={() => setRetry(value => value + 1)}>Повторить</button></div>}
-      {loading && !result && <p className="muted" role="status">Загружаем операции…</p>}
+      {loading && !result && <Skeleton label="Загружаем операции" />}
       {removing && (
-        <form className="panel form-panel" onSubmit={submit}>
-          <h2>{removing.type === 'TRANSFER' ? 'Удалить перевод?' : 'Удалить операцию?'}</h2>
-          <p className="muted">{removing.type === 'TRANSFER' ? 'Перевод и связанная комиссия будут удалены. Балансы обоих счетов пересчитаются.' : 'Операция будет удалена, а баланс счёта пересчитается.'}</p>
-          {error && <p className="form-error" role="alert">{error}</p>}
-          <div className="actions"><button className="button primary" disabled={busy}>Удалить</button><button type="button" className="button secondary" onClick={() => setRemoving(undefined)} disabled={busy}>Отмена</button></div>
-        </form>
+        <ConfirmDialog title={removing.type === 'TRANSFER' ? 'Удалить перевод?' : 'Удалить операцию?'}
+          busy={busy} error={error} confirm="Удалить" onSubmit={submit} onCancel={() => setRemoving(undefined)}>
+          {removing.type === 'TRANSFER' ? 'Перевод и связанная комиссия будут удалены. Балансы обоих счетов пересчитаются.' : 'Операция будет удалена, а баланс счёта пересчитается.'}
+        </ConfirmDialog>
       )}
       {result && !reportError && (
         <>
-          <TransactionList accounts={accounts} transactions={result.items} actions={entry =>
+          <TransactionList accounts={accounts} transactions={result.items} groupByDate={!filters.sort || filters.sort.startsWith('date')} actions={entry =>
             entry.transferId ? <div className="row-controls row-meta">Комиссия редактируется вместе с переводом.</div> :
               entry.recurringOccurrenceId ? <div className="row-controls row-meta"><a className="text-link" href="#calendar">Платёж подтверждён в календаре</a></div> :
               <div className="row-controls">

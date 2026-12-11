@@ -1,10 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
-import { CirclePlus, Trash2 } from 'lucide-react';
+import { CirclePlus, Gauge, Trash2, Wallet } from 'lucide-react';
 import { currencies, type Budget, type BudgetDraft, type BudgetKind, type BudgetUsage, type Category, type Currency, type FinoraApi } from './api';
-import { EmptyPanel, Money, formatDate } from './finance';
+import { CategoryIcon, EmptyPanel, Money, formatDate } from './finance';
 import { decimalInput, input, todayInMinsk, useSubmit } from './form';
 import { categoryLabel } from './ledger';
-import { MonthPicker, PlanningError, monthRange, usePlanningData } from './planning';
+import { MonthPicker, PlanningError, PlanningSkeleton, monthRange, planningPercent, usePlanningData } from './planning';
 
 const positiveMoneyPattern = '[0-9]{1,14}([,.][0-9]{1,2})?';
 
@@ -14,37 +14,44 @@ function BudgetStatus({ status }: { status: BudgetUsage['status'] }) {
   return null;
 }
 
-function BudgetUsageView({ amount, usage, currency, label }: {
-  amount: string; usage: BudgetUsage; currency: Currency; label: string;
+function BudgetUsageView({ amount, usage, currency, label, primary = false, showStatus = true }: {
+  amount: string; usage: BudgetUsage; currency: Currency; label: string; primary?: boolean; showStatus?: boolean;
 }) {
   if (usage.spent === null || usage.remaining === null) {
     return <p className="muted">Не хватает курсов для {usage.missingCurrencies.join(', ')}.</p>;
   }
-  return <div className="budget-usage">
-    <div className="goal-overview-row"><span><Money amount={usage.spent} currency={currency} /></span>
-      <span className="muted">из <Money amount={amount} currency={currency} /></span></div>
-    <progress max={100} value={Math.max(0, Math.min(100, Number(usage.spent) / Number(amount) * 100))}
+  const ratio = Number(usage.spent) / Number(amount);
+  return <div className="budget-usage" data-status={usage.status}>
+    {primary && <div className="budget-remaining"><span className="row-meta">Остаток бюджета</span>
+      <strong><Money amount={usage.remaining} currency={currency} /></strong></div>}
+    <div className="goal-overview-row"><span className="muted">Потрачено <Money amount={usage.spent} currency={currency} /></span>
+      <span className="muted">Лимит <Money amount={amount} currency={currency} /></span></div>
+    <progress className="rose-progress" max={100} value={Math.max(0, Math.min(100, ratio * 100))}
       aria-label={label} data-status={usage.status} />
-    <div className="goal-overview-row"><span className="muted">Осталось <Money amount={usage.remaining} currency={currency} /></span>
-      <BudgetStatus status={usage.status} /></div>
+    <div className="goal-overview-row"><strong className="budget-percent">{planningPercent(ratio)} использовано</strong>
+      {primary ? showStatus && <BudgetStatus status={usage.status} /> :
+        <span className="muted">Осталось <Money amount={usage.remaining} currency={currency} /></span>}</div>
   </div>;
 }
 
 function BudgetCard({ budget, edit, remove }: { budget: Budget; edit: () => void; remove: () => void }) {
-  return <article className="panel planning-card">
+  return <article className="budget-card-layout">
+    <section className="panel planning-card budget-main" aria-label={budget.name}>
     <div className="section-heading">
-      <div><h2>{budget.name}</h2><p className="row-meta">{formatDate(budget.from)} — {formatDate(budget.to)}</p></div>
+      <div className="planning-heading-with-icon"><span className="planning-symbol"><Wallet size={21} aria-hidden="true" /></span>
+        <div><h2>{budget.name}</h2><p className="row-meta">{formatDate(budget.from)} — {formatDate(budget.to)}</p></div></div>
       <div className="actions"><button type="button" className="button secondary" onClick={edit}>Изменить</button>
         <button type="button" className="button row-button" aria-label={`Удалить бюджет ${budget.name}`} onClick={remove}><Trash2 size={18} aria-hidden="true" /></button></div>
     </div>
-    <BudgetUsageView amount={budget.amount} usage={budget} currency={budget.currency} label={`Расходы по бюджету ${budget.name}`} />
-    {budget.dailyRemaining !== null && <p className="planning-daily">Доступно в день <strong><Money amount={budget.dailyRemaining} currency={budget.currency} /></strong></p>}
+    <BudgetUsageView amount={budget.amount} usage={budget} currency={budget.currency} label={`Расходы по бюджету ${budget.name}`} primary />
+    {budget.dailyRemaining !== null && <p className="planning-daily"><span><Gauge size={18} aria-hidden="true" />Доступно в день</span><strong><Money amount={budget.dailyRemaining} currency={budget.currency} /></strong></p>}
+    </section>
     {budget.limits.length > 0 && <section className="budget-limits" aria-label="Лимиты категорий">
       <h3>Лимиты категорий</h3>
-      {budget.limits.map(limit => <div className="budget-limit" key={limit.categoryId}>
-        <strong>{limit.categoryName}</strong>
+      <div className="budget-limit-grid">{budget.limits.map(limit => <div className="panel budget-limit" key={limit.categoryId}>
+        <div className="planning-heading-with-icon"><CategoryIcon name={limit.categoryName} /><strong>{limit.categoryName}</strong></div>
         <BudgetUsageView amount={limit.amount} usage={limit} currency={budget.currency} label={`Лимит ${limit.categoryName}`} />
-      </div>)}
+      </div>)}</div>
     </section>}
   </article>;
 }
@@ -154,7 +161,7 @@ export function Budgets({ api, categories, baseCurrency }: { api: FinoraApi; cat
       <div className="actions"><button className="button primary" disabled={deleteForm.busy}>Удалить бюджет</button>
         <button type="button" className="button secondary" onClick={() => setDeleting(undefined)} disabled={deleteForm.busy}>Отмена</button></div>
     </form>}
-    {loading && <p className="muted" role="status">Загружаем бюджеты…</p>}
+    {loading && <PlanningSkeleton label="Загружаем бюджеты…" />}
     {error && <PlanningError message={error} retry={reload} />}
     {data?.length === 0 && !editing && <EmptyPanel title="На этот месяц бюджет пока не запланирован." />}
     {data?.map(budget => <BudgetCard key={budget.id} budget={budget} edit={() => { setEditing(budget); setDeleting(undefined); }}
