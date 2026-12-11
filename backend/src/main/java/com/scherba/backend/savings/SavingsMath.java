@@ -7,6 +7,8 @@ import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 
 final class SavingsMath {
+    private static final YearMonth LAST_ISO_MONTH = YearMonth.of(9999, 12);
+
     private SavingsMath() {}
 
     static String progressPercent(BigDecimal balance, BigDecimal target) {
@@ -29,7 +31,9 @@ final class SavingsMath {
                 YearMonth.from(firstOperationDate), YearMonth.from(today)) + 1);
         BigDecimal monthlyAverage = netContributions.divide(BigDecimal.valueOf(monthsElapsed), 8, RoundingMode.HALF_UP);
         if (monthlyAverage.signum() <= 0) return null;
-        long monthsNeeded = remaining.divide(monthlyAverage, 0, RoundingMode.CEILING).longValueExact();
-        return today.plusMonths(Math.max(1, monthsNeeded));
+        BigDecimal monthsNeeded = remaining.divide(monthlyAverage, 0, RoundingMode.CEILING);
+        long supportedMonths = ChronoUnit.MONTHS.between(YearMonth.from(today), LAST_ISO_MONTH);
+        if (monthsNeeded.compareTo(BigDecimal.valueOf(supportedMonths)) > 0) return null;
+        return today.plusMonths(monthsNeeded.longValueExact());
     }
 }

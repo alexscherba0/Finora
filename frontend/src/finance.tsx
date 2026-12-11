@@ -2,9 +2,11 @@ import { useState, type ReactNode } from 'react';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CirclePlus, WalletCards } from 'lucide-react';
 import { currencies, type Account, type Capital, type CatalogCurrency, type Currency, type FinoraApi, type Transaction } from './api';
 import { decimalInput, input, useSubmit } from './form';
+import { formatDate } from './dates';
+
+export { formatDate } from './dates';
 
 const integerFormat = new Intl.NumberFormat('ru-RU');
-const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'UTC' });
 const rateFormat = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 8, useGrouping: false });
 
 export function Money({ amount, currency }: { amount: string; currency: Currency }) {
@@ -15,10 +17,6 @@ export function Money({ amount, currency }: { amount: string; currency: Currency
       <span className="currency">{currency}</span>
     </span>
   );
-}
-
-export function formatDate(date: string) {
-  return dateFormat.format(new Date(date));
 }
 
 function TransferRate({ rate, source, target }: { rate: string; source: Currency; target: Currency }) {

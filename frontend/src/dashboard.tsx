@@ -3,6 +3,7 @@ import { CirclePlus } from 'lucide-react';
 import { errorMessage, type Account, type Analytics, type Capital, type ConvertedAmount, type Currency, type FinoraApi, type SavingsGoal, type Transaction } from './api';
 import { EmptyPanel, Money, TransactionList } from './finance';
 import { todayInMinsk } from './form';
+import { formatDate } from './dates';
 import { PlanningError, usePlanningData } from './planning';
 import { PaymentList } from './recurring';
 
@@ -14,10 +15,6 @@ function initialRange() {
     from: new Date(Date.UTC(year, month - 6, 1)).toISOString().slice(0, 10),
     to: todayInMinsk(),
   };
-}
-
-function monthLabel(value: string) {
-  return monthFormat.format(new Date(value));
 }
 
 function ConvertedValue({ value, currency }: { value: ConvertedAmount; currency: Currency }) {
@@ -66,7 +63,7 @@ function AnalyticsPanels({ report }: { report: Analytics }) {
         <ul className="analytics-list month-list">
           {report.monthly.map(month => (
             <li key={month.month}>
-              <strong className="month-label">{monthLabel(month.month)}</strong>
+              <strong className="month-label">{formatDate(month.month, monthFormat)}</strong>
               <div className="month-bars">
                 <div className="bar-track" aria-label="Доходы">
                   <span className="income-bar" style={{ width: barWidth(month.income.knownTotal, maximum) }} />

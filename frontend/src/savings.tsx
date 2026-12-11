@@ -1,15 +1,11 @@
 import { useEffect, useState } from 'react';
 import { currencies, errorMessage, type Account, type FinoraApi, type SavingsGoal, type SavingsOperation, type SavingsOperationType } from './api';
 import { Money } from './finance';
+import { formatDate } from './dates';
 import { decimalInput, input, todayInMinsk, useSubmit } from './form';
 
-const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'UTC' });
 const statusNames = { ACTIVE: 'Накопление', PAUSED: 'Приостановлена', ARCHIVED: 'В архиве' } as const;
 const priorityNames = { LOW: 'Низкий', MEDIUM: 'Обычный', HIGH: 'Высокий' } as const;
-
-function formatDate(value: string) {
-  return dateFormat.format(new Date(value));
-}
 
 export function Savings({ api, accounts, onChanged }: {
   api: FinoraApi;
@@ -130,7 +126,7 @@ export function Savings({ api, accounts, onChanged }: {
           <progress aria-label={`Прогресс ${goal.name}`} max={100} value={Number(goal.progressPercent)} />
           <div className="savings-metrics">
             <span>Рекомендуемый взнос в месяц <Money amount={goal.monthlyContribution} currency={goal.currency} /></span>
-            <span>Прогноз: {goal.forecastDate ? formatDate(goal.forecastDate) : 'недостаточно истории'}</span>
+            <span>Прогноз: {goal.forecastDate ? formatDate(goal.forecastDate) : 'недоступен'}</span>
           </div>
           {goal.reserves.length > 0 && <div className="savings-reserves">
             <strong>Резервы по счетам</strong>

@@ -25,4 +25,11 @@ class SavingsMathTests {
         assertThat(SavingsMath.forecastDate(new BigDecimal("50"), new BigDecimal("150"),
                 BigDecimal.ZERO, null, today)).isNull();
     }
+
+    @Test
+    void leavesForecastUnavailableWhenItExceedsTheSupportedCalendar() {
+        LocalDate today = LocalDate.of(2026, 12, 11);
+        assertThat(SavingsMath.forecastDate(new BigDecimal("0.01"), new BigDecimal("10000.00"),
+                new BigDecimal("0.01"), today, today)).isNull();
+    }
 }

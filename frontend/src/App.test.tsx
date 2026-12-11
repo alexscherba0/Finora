@@ -24,7 +24,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mountSignedIn() {
+async function mountSignedIn(dates = {
+  transaction: '2026-12-10' as string | null,
+  month: '2026-12-01' as string | null,
+  goal: '2027-12-11' as string | null,
+  forecast: '2027-11-11' as string | null,
+}) {
   sessionStorage.setItem('finora.refreshToken', 'previous-refresh');
   const currentMonth = todayInMinsk().slice(0, 7);
   const existingBudget = {
@@ -67,9 +72,9 @@ async function mountSignedIn() {
     }]);
     if (url.endsWith('/savings/goals')) {
       return Response.json([{
-        id: 'goal-1', name: 'Отпуск', targetAmount: '100.00', currency: 'BYN', targetDate: '2027-12-11',
+        id: 'goal-1', name: 'Отпуск', targetAmount: '100.00', currency: 'BYN', targetDate: dates.goal,
         priority: 'HIGH', status: 'ACTIVE', balance: '25.00', progressPercent: '25.00',
-        monthlyContribution: '6.82', forecastDate: '2027-11-11', reserves: [],
+        monthlyContribution: '6.82', forecastDate: dates.forecast, reserves: [],
       }]);
     }
     if (url.includes('/savings/goals/goal-1/operations')) {
@@ -81,7 +86,7 @@ async function mountSignedIn() {
       return Response.json({ id: 'saved', accountId: 'one', categoryId: 'food', type: 'EXPENSE', amount: '5.00', date: '2026-12-11' }, { status: 201 });
     }
     if (url.includes('/transactions/page')) return Response.json({
-      items: [{ id: 'recent', accountId: 'one', categoryId: 'food', categoryName: 'Продукты', type: 'EXPENSE', amount: '7.50', date: '2026-12-10', note: 'Покупки', targetAccountId: null, targetAmount: null, exchangeRate: null, fee: null, transferId: null }],
+      items: [{ id: 'recent', accountId: 'one', categoryId: 'food', categoryName: 'Продукты', type: 'EXPENSE', amount: '7.50', date: dates.transaction, note: 'Покупки', targetAccountId: null, targetAmount: null, exchangeRate: null, fee: null, transferId: null }],
       total: 25, page: new URL(url, 'http://localhost').searchParams.get('page') === '1' ? 1 : 0, size: 20,
     });
     if (url.endsWith('/capital')) return Response.json({ baseCurrency: 'BYN', total: null, knownTotal: '125.20', missingCurrencies: ['USD'], date: '2026-12-11' });
@@ -90,7 +95,7 @@ async function mountSignedIn() {
       income: { total: '50.00', knownTotal: '50.00', missingCurrencies: [] },
       expense: { total: '12.00', knownTotal: '12.00', missingCurrencies: [] },
       expensesByCategory: [{ categoryId: 'food', categoryName: 'Покупки', amount: { total: '10.00', knownTotal: '10.00', missingCurrencies: [] } }],
-      monthly: [{ month: '2026-12-01', income: { total: '50.00', knownTotal: '50.00', missingCurrencies: [] }, expense: { total: '12.00', knownTotal: '12.00', missingCurrencies: [] } }],
+      monthly: [{ month: dates.month, income: { total: '50.00', knownTotal: '50.00', missingCurrencies: [] }, expense: { total: '12.00', knownTotal: '12.00', missingCurrencies: [] } }],
       accounts: [{ accountId: 'one', accountName: 'Личный счёт', currency: 'BYN', balance: '125.20', baseValue: { total: '125.20', knownTotal: '125.20', missingCurrencies: [] } }],
       currencies: [{ currency: 'BYN', balance: '125.20', baseValue: { total: '125.20', knownTotal: '125.20', missingCurrencies: [] } }],
     });
@@ -116,6 +121,19 @@ it('requires sign-in before showing financial data', () => {
   act(() => root.render(<App />));
   expect(container.querySelector('h1')?.textContent).toBe('Вход в Finora');
   expect(container.querySelector('nav')).toBeNull();
+});
+
+it('keeps protected screens visible when the API returns invalid or missing dates', async () => {
+  await mountSignedIn({ transaction: 'invalid-date', month: '2026-13-01', goal: null, forecast: '+85360-03-11' });
+  expect(container.querySelector('h1')?.textContent).toBe('Главная');
+  expect(container.textContent).toContain('Продукты');
+  expect(container.textContent).toContain('Сравнение по месяцам');
+  expect(container.textContent).toContain('Дата недоступна');
+
+  await act(async () => navigate('#goals'));
+  expect(container.querySelector('h1')?.textContent).toBe('Копилки');
+  expect(container.textContent).toContain('Отпуск');
+  expect(container.textContent).toContain('Прогноз: Дата недоступна');
 });
 
 it('restores the session once and navigates between protected sections', async () => {
